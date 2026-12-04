@@ -90,6 +90,30 @@ export default function BookingsAdminPage() {
     }
   };
 
+  const handleRejectRefundRequest = async (booking) => {
+    const note = window.prompt(
+      `Lý do từ chối yêu cầu hủy vé #${booking.id}` +
+      (booking.refundRequestReason ? `\nKhách ghi: "${booking.refundRequestReason}"` : ''),
+      'Không đáp ứng chính sách hủy vé'
+    );
+    if (note === null) return;
+    if (!note.trim()) {
+      showNotice('error', 'Vui lòng nhập lý do từ chối.');
+      return;
+    }
+    setActionLoadingId(booking.id);
+    try {
+      await AdminApi.rejectRefundRequest(booking.id, note.trim());
+      setBookings(prev => prev.map(b => b.id === booking.id
+        ? { ...b, refundRequestStatus: 'REJECTED', refundRequestNote: note.trim() } : b));
+      showNotice('success', `Đã từ chối yêu cầu hủy vé #${booking.id}. Vé vẫn còn hiệu lực.`);
+    } catch (err) {
+      showNotice('error', 'Không từ chối được: ' + (err.message || ''));
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const handleRefund = async (bookingId) => {
     if (!window.confirm(`Xác nhận hoàn vé và hủy đơn #${bookingId}? Tiền sẽ được hoàn qua VNPay, ghế và voucher được giải phóng.`)) {
       return;
@@ -151,6 +175,8 @@ export default function BookingsAdminPage() {
           if (b.checkinStatus === 'CHECKED_IN' || b.rawStatus === 'USED' || b.rawStatus === 'REFUNDED') return false;
         } else if (checkinFilter === 'REFUNDED') {
           if (b.rawStatus !== 'REFUNDED') return false;
+        } else if (checkinFilter === 'REFUND_REQUESTED') {
+          if (b.refundRequestStatus !== 'PENDING') return false;
         }
       }
 
@@ -287,6 +313,7 @@ export default function BookingsAdminPage() {
               <option value="CHECKED_IN">Đã soát vé (Vào rạp)</option>
               <option value="PENDING">Chưa quét mã QR</option>
               <option value="REFUNDED">Vé đã hủy / hoàn tiền</option>
+              <option value="REFUND_REQUESTED">Khách yêu cầu hủy (chờ xử lý)</option>
             </select>
           </div>
 
@@ -397,6 +424,14 @@ export default function BookingsAdminPage() {
                       <span className={`status-pill ${bookingStatusInfo(b.rawStatus).tone}`}>
                         {bookingStatusInfo(b.rawStatus).label.toUpperCase()}
                       </span>
+                      {b.refundRequestStatus === 'PENDING' && (
+                        <div
+                          title={b.refundRequestReason ? `Lý do: ${b.refundRequestReason}` : undefined}
+                          style={{ marginTop: 6, fontSize: '0.72rem', color: '#fbbf24', fontWeight: 600 }}
+                        >
+                          ⚠ Khách yêu cầu hủy{b.refundRequestedAt ? ` (${formatVnDateTime(b.refundRequestedAt)})` : ''}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span className={`status-pill ${b.checkinStatus === 'CHECKED_IN' || b.rawStatus === 'USED' ? 'success' : (b.rawStatus === 'REFUNDED' ? 'danger' : 'warning')}`}>
@@ -404,6 +439,11 @@ export default function BookingsAdminPage() {
                           ? 'ĐÃ VÀO RẠP'
                           : (b.rawStatus === 'CONFIRMED' ? 'CHƯA QUÉT' : '—')}
                       </span>
+                      {b.checkedInAt && (
+                        <div style={{ marginTop: 4, fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>
+                          {formatVnDateTime(b.checkedInAt)}{b.checkedInBy ? ` • ${b.checkedInBy}` : ''}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -427,6 +467,17 @@ export default function BookingsAdminPage() {
                             title="Hoàn vé và hủy chỗ"
                           >
                             <RotateCcw size={13} /> Hoàn
+                          </button>
+                        )}
+                        {b.refundRequestStatus === 'PENDING' && (
+                          <button
+                            className="btn-admin-secondary btn-admin-sm"
+                            style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                            disabled={actionLoadingId === b.id}
+                            onClick={() => handleRejectRefundRequest(b)}
+                            title="Từ chối yêu cầu hủy vé của khách"
+                          >
+                            <X size={13} /> Từ chối
                           </button>
                         )}
                         <button
@@ -588,6 +639,21 @@ export default function BookingsAdminPage() {
                 <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: 4 }}>
                   Suất chiếu: <strong>{selectedBooking.showtimeStart ? formatVnDateTime(selectedBooking.showtimeStart) : 'N/A'}</strong>
                 </div>
+                {selectedBooking.checkedInAt && (
+                  <div style={{ fontSize: '0.82rem', color: '#34d399', marginTop: 4 }}>
+                    Đã soát vé lúc <strong>{formatVnDateTime(selectedBooking.checkedInAt)}</strong>
+                    {selectedBooking.checkedInBy ? <> bởi <strong>{selectedBooking.checkedInBy}</strong></> : null}
+                  </div>
+                )}
+                {selectedBooking.refundRequestStatus && (
+                  <div style={{ fontSize: '0.82rem', color: '#fbbf24', marginTop: 4 }}>
+                    Yêu cầu hủy vé: <strong>{
+                      { PENDING: 'Chờ xử lý', APPROVED: 'Đã duyệt (đã hoàn tiền)', REJECTED: 'Đã từ chối' }[selectedBooking.refundRequestStatus]
+                    }</strong>
+                    {selectedBooking.refundRequestReason ? ` — Lý do của khách: "${selectedBooking.refundRequestReason}"` : ''}
+                    {selectedBooking.refundRequestNote ? ` — Phản hồi: "${selectedBooking.refundRequestNote}"` : ''}
+                  </div>
+                )}
               </div>
 
               <div style={{

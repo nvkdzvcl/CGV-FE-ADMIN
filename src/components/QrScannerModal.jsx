@@ -717,7 +717,7 @@ export default function QrScannerModal({ onClose, onSuccessCheckIn, onErrorCheck
                   required
                   className="table-search-input"
                   style={{ flex: 1, padding: '9px 12px', fontSize: '0.86rem' }}
-                  placeholder="Nhập mã vé hoặc dán mã QR (ví dụ: BK-894210)..."
+                  placeholder="Nhập mã vé hoặc dán mã QR (mã đơn trên vé điện tử)..."
                   value={ticketCode}
                   onChange={e => setTicketCode(e.target.value)}
                 />

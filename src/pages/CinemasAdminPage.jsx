@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Building2, Plus, Edit2, Trash2, RefreshCw, CheckCircle, AlertCircle, MapPin, X, Check, Wrench, Power, Search, ChevronRight, ChevronLeft, Navigation, Map, Filter } from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
 import SeatsManagementModal from '../components/SeatsManagementModal';
+import SeatTypesPanel from '../components/SeatTypesPanel';
 import { VN_PROVINCES, getAllWardsOfProvince } from '../data/vietnamAddressData';
 import { realtime, REALTIME_EVENTS } from '../services/realtimeService';
 import L from 'leaflet';
@@ -1064,21 +1065,8 @@ export default function CinemasAdminPage() {
     <div className="cinemas-admin-page">
       <Toast notification={notification} />
 
-      {/* Seat Type Info */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
-        {[['Ghế Thường (NORMAL)', '+ 0 đ', 'Chuẩn', 'info'],
-          ['Phụ thu Ghế VIP', '+ 15.000 đ', 'Phụ thu', 'warning'],
-          ['Phụ thu Sweetbox (Đôi)', '+ 30.000 đ', 'Cao cấp', 'success']
-        ].map(([label, val, tag, color]) => (
-          <div key={label} className="kpi-card" style={{ padding: 16 }}>
-            <div>
-              <div className="kpi-label">{label}</div>
-              <div className="kpi-value" style={{ fontSize: '1.2rem' }}>{val}</div>
-            </div>
-            <span className={`status-pill ${color}`}>{tag}</span>
-          </div>
-        ))}
-      </div>
+      {/* Danh mục loại ghế (dữ liệu thật, sửa được phụ thu) */}
+      <SeatTypesPanel onNotice={showNotice} />
 
       {/* Main Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: '360px 1fr', gap: 24 }}>
