@@ -165,10 +165,13 @@ async function adminFetch(path, options = {}, fallbackData = null) {
 
     return json?.data !== undefined ? json.data : json;
   } catch (err) {
-    if (fallbackData !== null && !err.message?.includes('Phiên làm việc đã hết hạn')) {
-      console.warn(`[Admin API Fallback] ${path} -> using mock fallback:`, err.message);
+    const isEmptyFallback = Array.isArray(fallbackData) && fallbackData.length === 0;
+    if (fallbackData !== null && (ADMIN_MOCK_ENABLED || isEmptyFallback)
+        && !err.message?.includes('Phiên làm việc đã hết hạn')) {
+      console.warn(`[Admin API Fallback] ${path} -> ${isEmptyFallback ? 'empty list' : 'mock data'}:`, err.message);
       return typeof fallbackData === 'function' ? fallbackData() : fallbackData;
     }
+    // Mặc định (VITE_ENABLE_MOCK_FALLBACK=false): báo lỗi thật thay vì hiển thị dữ liệu mẫu như thật
     throw err;
   } finally {
     clearTimeout(timeoutId);
@@ -343,8 +346,9 @@ export const AdminApi = {
       ]);
 
       const realStats = statsRes.status === 'fulfilled' && statsRes.value ? statsRes.value : null;
-      const moviesList = moviesRes.status === 'fulfilled' && (moviesRes.value?.data || Array.isArray(moviesRes.value)) ? (moviesRes.value?.data || moviesRes.value) : INITIAL_MOVIES;
-      const showtimesList = showtimesRes.status === 'fulfilled' && (showtimesRes.value?.data || Array.isArray(showtimesRes.value)) ? (showtimesRes.value?.data || showtimesRes.value) : INITIAL_SHOWTIMES;
+      const mockOr = (data) => (ADMIN_MOCK_ENABLED ? data : []);
+      const moviesList = moviesRes.status === 'fulfilled' && (moviesRes.value?.data || Array.isArray(moviesRes.value)) ? (moviesRes.value?.data || moviesRes.value) : mockOr(INITIAL_MOVIES);
+      const showtimesList = showtimesRes.status === 'fulfilled' && (showtimesRes.value?.data || Array.isArray(showtimesRes.value)) ? (showtimesRes.value?.data || showtimesRes.value) : mockOr(INITIAL_SHOWTIMES);
 
       if (realStats) {
         return {
@@ -363,20 +367,20 @@ export const AdminApi = {
                 amount: Number(w.amount || 0) * 1000000,
                 label: `${Number(w.amount || 0)}M`
               }))
-            : DASHBOARD_STATS.weeklyRevenue,
+            : [],
           topMovies: realStats.topMovies || [],
           ...todayShowtimeStats(showtimesRes, showtimesList),
           activeMovies: moviesList.length
         };
       }
 
-      return {
-        ...DASHBOARD_STATS,
-        activeShowtimes: showtimesList.length || 18,
-        activeMovies: moviesList.length || 8
-      };
-    } catch {
-      return DASHBOARD_STATS;
+      if (ADMIN_MOCK_ENABLED) {
+        return { ...DASHBOARD_STATS, activeShowtimes: showtimesList.length, activeMovies: moviesList.length };
+      }
+      throw new Error(statsRes.reason?.message || 'Không lấy được số liệu thống kê từ booking-service');
+    } catch (err) {
+      if (ADMIN_MOCK_ENABLED) return DASHBOARD_STATS;
+      throw err;
     }
   },
 
@@ -461,17 +465,17 @@ export const AdminApi = {
 
   // ─── MOVIES MANAGEMENT ───
   getMovies: async () => {
-    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=50&sort=releaseDate,desc', {}, INITIAL_MOVIES);
-    const list = Array.isArray(res) ? res : (res?.data || INITIAL_MOVIES);
+    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=50&sort=releaseDate,desc', {}, ADMIN_MOCK_ENABLED ? INITIAL_MOVIES : null);
+    const list = Array.isArray(res) ? res : (res?.data || []);
     return list.map(m => ({
       id: m.id,
       title: m.title,
       originalTitle: m.subTitle || m.originalTitle || m.title,
-      duration: m.durationMinutes || m.duration || 120,
+      duration: m.durationMinutes ?? m.duration ?? '',
       ageRating: m.ageRating || '',
-      genre: Array.isArray(m.genres) ? m.genres.map(g => g.name || g).join(', ') : (m.genre || 'Hành Động'),
+      genre: Array.isArray(m.genres) ? m.genres.map(g => g.name || g).join(', ') : (m.genre || ''),
       genres: m.genres || [],
-      releaseDate: m.releaseDate ? String(m.releaseDate).substring(0, 10) : '2026-09-01',
+      releaseDate: m.releaseDate ? String(m.releaseDate).substring(0, 10) : '',
       endDate: m.endDate ? String(m.endDate).substring(0, 10) : '',
       supportedModes: m.supportedModes || '2D',
       showingStatus: m.showingStatus || 'NOW_SHOWING',
@@ -479,10 +483,9 @@ export const AdminApi = {
       trailerYoutubeUrl: m.trailerYoutubeUrl || '',
       synopsis: m.synopsis || '',
       director: m.director || '',
-      language: m.language || 'Tiếng Việt',
+      language: m.language || '',
       country: m.country || '',
-      isFeatured: m.isFeatured || false,
-      revenue: m.revenue || 450000000
+      isFeatured: m.isFeatured || false
     }));
   },
 
@@ -690,8 +693,8 @@ export const AdminApi = {
 
   // ─── CINEMAS & ROOMS ───
   getCinemas: async () => {
-    const res = await adminFetch('/api/v1/catalogs/cinemas', {}, INITIAL_CINEMAS);
-    const list = Array.isArray(res) ? res : (res?.data || INITIAL_CINEMAS);
+    const res = await adminFetch('/api/v1/catalogs/cinemas', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
+    const list = Array.isArray(res) ? res : (res?.data || []);
     const results = await Promise.all(list.map(async c => {
       try {
         const rooms = await AdminApi.getCinemaRooms(c.id);
@@ -1128,8 +1131,8 @@ export const AdminApi = {
 
   // ─── PROMOTIONS & VOUCHERS ───
   getPromotions: async () => {
-    const res = await adminFetch('/api/v1/marketings/promotions?page=0&size=50', {}, INITIAL_PROMOTIONS);
-    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : INITIAL_PROMOTIONS);
+    const res = await adminFetch('/api/v1/marketings/promotions?page=0&size=50', {}, ADMIN_MOCK_ENABLED ? INITIAL_PROMOTIONS : null);
+    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
     return list.map(p => ({
       id: p.id,
       code: p.code,

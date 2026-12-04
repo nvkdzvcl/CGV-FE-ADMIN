@@ -11,23 +11,25 @@ export default function DashboardPage() {
   const [recentBookings, setRecentBookings] = useState([]);
   const [movies, setMovies] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const loadDashboard = async () => {
     setLoading(true);
-    try {
-      const [statsData, bookingsData, moviesData] = await Promise.all([
-        AdminApi.getDashboardStats(),
-        AdminApi.searchBookings('', 0, 8),
-        AdminApi.getMovies()
-      ]);
-      setStats(statsData);
-      setRecentBookings(bookingsData.slice(0, 8));
-      setMovies(moviesData.slice(0, 4));
-    } catch (err) {
-      console.warn('Dashboard fetch error:', err.message);
-    } finally {
-      setLoading(false);
+    setLoadError('');
+    // Mỗi phần tải độc lập: một service lỗi không làm cả trang kẹt ở trạng thái đang tải
+    const [statsRes, bookingsRes, moviesRes] = await Promise.allSettled([
+      AdminApi.getDashboardStats(),
+      AdminApi.searchBookings('', 0, 8),
+      AdminApi.getMovies()
+    ]);
+    if (statsRes.status === 'fulfilled') {
+      setStats(statsRes.value);
+    } else {
+      setLoadError(statsRes.reason?.message || 'Không tải được số liệu thống kê.');
     }
+    if (bookingsRes.status === 'fulfilled') setRecentBookings(bookingsRes.value.slice(0, 8));
+    if (moviesRes.status === 'fulfilled') setMovies(moviesRes.value.slice(0, 4));
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -37,7 +39,16 @@ export default function DashboardPage() {
   if (!stats) {
     return (
       <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--admin-text-muted)' }}>
-        Đang nạp dữ liệu thống kê tổng quan từ Backend Service...
+        {loadError ? (
+          <>
+            <div style={{ color: '#f87171', marginBottom: 12 }}>
+              Không tải được số liệu thống kê: {loadError}
+            </div>
+            <button className="btn-admin-secondary" onClick={loadDashboard} disabled={loading}>
+              <RefreshCw size={14} className={loading ? 'spin' : ''} /> Thử lại
+            </button>
+          </>
+        ) : 'Đang nạp dữ liệu thống kê tổng quan từ Backend Service...'}
       </div>
     );
   }
