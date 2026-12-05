@@ -151,6 +151,7 @@
 .admin-content {
   padding: 32px;
   flex: 1;
-  max-width: 1440px;
+  /* Trải hết chiều ngang: trước đây giới hạn 1440px và căn trái nên màn hình rộng/zoom nhỏ bị trống bên phải */
   width: 100%;
+  min-width: 0;
 }
