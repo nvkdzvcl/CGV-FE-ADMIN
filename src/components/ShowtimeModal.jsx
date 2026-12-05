@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Calendar, AlertTriangle, Check, Search, Film, Clock } from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
 import { availableStartTimes, endTimeFor, vietnamToday } from '../services/showtimeSlots';
+import '../styles/admin-showtime-slots.css';
 
 const AGE_RATING_CONFIG = {
   P: { label: 'P - Phổ biến', color: '#22c55e', bg: 'rgba(34,197,94,0.15)', desc: 'Mọi lứa tuổi' },
@@ -10,6 +11,12 @@ const AGE_RATING_CONFIG = {
   T16: { label: 'T16 - 16+', color: '#f97316', bg: 'rgba(249,115,22,0.15)', desc: 'Khán giả từ đủ 16 tuổi trở lên' },
   T18: { label: 'T18 - 18+', color: '#ef4444', bg: 'rgba(239,68,68,0.15)', desc: 'Khán giả từ đủ 18 tuổi trở lên (Cấm < 18)' }
 };
+
+const SLOT_PERIODS = [
+  { key: 'morning', label: 'Sáng', from: '00:00', to: '12:00' },
+  { key: 'afternoon', label: 'Chiều', from: '12:00', to: '17:00' },
+  { key: 'evening', label: 'Tối', from: '17:00', to: '24:00' },
+];
 
 export default function ShowtimeModal({
   onClose,
@@ -70,6 +77,9 @@ export default function ShowtimeModal({
   const freeTimes = useMemo(() => availableRooms.find(room => String(room.id) === String(roomId))?.slots || [],
     [availableRooms, roomId]);
   const startTime = freeTimes.includes(requestedStartTime) ? requestedStartTime : (freeTimes[0] || '');
+  const busyToday = useMemo(() => existingShowtimes
+    .filter(st => String(st.roomId) === String(roomId) && st.date === date && st.status !== 'CANCELLED')
+    .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime))), [existingShowtimes, roomId, date]);
   const endTime = startTime ? endTimeFor(startTime, duration) : '';
 
   // Fetch rooms whenever cinemaId changes
@@ -461,23 +471,50 @@ export default function ShowtimeModal({
               </div>
             </div>
 
-            {/* Start Time & End Time */}
-            <div className="form-row">
-              <div className="form-field">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Clock size={13} /> Giờ bắt đầu *
-                </label>
-                <select required value={startTime} onChange={e => setStartTime(e.target.value)} disabled={!freeTimes.length}>
-                  {!freeTimes.length && <option value="">Không có khung giờ trống</option>}
-                  {freeTimes.map(time => <option key={time} value={time}>{time} – {endTimeFor(time, duration)}</option>)}
-                </select>
-              </div>
-              <div className="form-field">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Clock size={13} /> Giờ kết thúc (tự động tính + 15p dọn phòng)
-                </label>
-                <input type="time" readOnly value={endTime} />
-              </div>
+            {/* Giờ bắt đầu: chọn nhanh trong các khung giờ còn trống của phòng */}
+            <div className="form-field">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Clock size={13} /> Giờ bắt đầu * <span style={{ fontWeight: 400, color: 'var(--admin-text-muted)' }}>({freeTimes.length} khung giờ trống)</span>
+              </label>
+              {!freeTimes.length ? (
+                <div className="slot-empty">Không còn khung giờ trống cho phòng này trong ngày đã chọn.</div>
+              ) : (
+                <div className="slot-groups" role="radiogroup" aria-label="Giờ bắt đầu">
+                  {SLOT_PERIODS.map(period => {
+                    const times = freeTimes.filter(t => t >= period.from && t < period.to);
+                    if (!times.length) return null;
+                    return (
+                      <div key={period.key} className="slot-group">
+                        <span className="slot-group-label">{period.label}</span>
+                        <div className="slot-chips">
+                          {times.map(time => (
+                            <button key={time} type="button" role="radio" aria-checked={time === startTime}
+                              className={`slot-chip ${time === startTime ? 'on' : ''}`}
+                              title={`${time} – ${endTimeFor(time, duration)}`}
+                              onClick={() => setStartTime(time)}>
+                              {time}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {busyToday.length > 0 && (
+                <small style={{ display: 'block', marginTop: 6, color: 'var(--admin-text-muted)' }}>
+                  Phòng đã có suất: {busyToday.map(b => `${b.startTime}–${b.endTime}`).join(', ')}
+                </small>
+              )}
+            </div>
+            <div className="slot-summary">
+              <Clock size={14} />
+              {startTime ? (
+                <span>
+                  Chiếu <strong>{startTime}</strong> → giải phóng phòng lúc <strong>{endTime}</strong>
+                  <span style={{ color: 'var(--admin-text-muted)' }}> ({duration} phút + 15 phút dọn phòng)</span>
+                </span>
+              ) : <span>Chưa chọn giờ bắt đầu</span>}
             </div>
           </div>
 
