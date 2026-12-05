@@ -1,10 +1,49 @@
 import React, { useState, useEffect } from 'react';
 import {
-  DollarSign, Ticket, Calendar, Users, TrendingUp,
+  DollarSign, Ticket, Calendar, Users, TrendingUp, TrendingDown, Wallet, Film,
   Flame, RefreshCw, CheckCircle, RotateCcw, AlertOctagon, CheckSquare, Download
 } from 'lucide-react';
 import { AdminApi, bookingStatusInfo } from '../services/adminApi';
 import { exportDashboardReport } from '../services/exportExcel';
+
+const formatVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} đ`;
+
+// 1.250.000 -> "1,25 Tr" ; 950.000 -> "950k"
+function formatCompactVnd(n) {
+  const v = Number(n || 0);
+  if (v >= 1e9) return `${(v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} Tỷ`;
+  if (v >= 1e6) return `${(v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} Tr`;
+  if (v >= 1e3) return `${Math.round(v / 1e3)}k`;
+  return `${v}`;
+}
+
+function Sparkline({ values, color, label }) {
+  if (!values || values.length < 2 || values.every(v => v === 0)) return null;
+  const w = 96;
+  const h = 32;
+  const max = Math.max(...values);
+  const min = Math.min(...values);
+  const span = max - min || 1;
+  const pts = values.map((v, i) => [
+    (i / (values.length - 1)) * w,
+    h - 3 - ((v - min) / span) * (h - 6),
+  ]);
+  const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const gid = `spark-${color.replace('#', '')}`;
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} style={{ flexShrink: 0 }}>
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.35" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,${h} ${line} ${w},${h}`} fill={`url(#${gid})`} />
+      <polyline points={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.6" fill={color} />
+    </svg>
+  );
+}
 
 export default function DashboardPage() {
   const [stats, setStats] = useState(null);
@@ -55,6 +94,15 @@ export default function DashboardPage() {
   }
 
   const breakdown = stats.statusBreakdown || {};
+  const weekAmounts = (stats.weeklyRevenue || []).map(w => Number(w.amount || 0));
+  // Dữ liệu tuần sắp theo ngày tăng dần, phần tử cuối là hôm nay (giờ VN)
+  const todayAmt = weekAmounts.length ? weekAmounts[weekAmounts.length - 1] : 0;
+  const yesterdayAmt = weekAmounts.length > 1 ? weekAmounts[weekAmounts.length - 2] : 0;
+  const dayChange = yesterdayAmt > 0 ? ((todayAmt - yesterdayAmt) / yesterdayAmt) * 100 : null;
+  const occupancyPct = stats.occupancySeats?.total
+    ? (stats.occupancySeats.sold / stats.occupancySeats.total) * 100
+    : null;
+  const weekMax = Math.max(1, ...weekAmounts);
 
   const handleExportReport = async () => {
     setExportError('');
@@ -77,61 +125,69 @@ export default function DashboardPage() {
       </div>
       {/* KPI Cards Grid */}
       <div className="dashboard-kpi-grid">
-        <div className="kpi-card">
-          <div>
-            <div className="kpi-label">Doanh thu hôm nay</div>
-            <div className="kpi-value">{Number(stats.revenueToday || 0).toLocaleString('vi-VN')}đ</div>
-            <div className="kpi-growth">
-              <TrendingUp size={14} /> Tuần này: {Number(stats.revenueThisWeek || 0).toLocaleString('vi-VN')}đ
-            </div>
+        <div className="kpi-card kpi-card-v2">
+          <div className="kpi-top">
+            <span className="kpi-label">Doanh thu hôm nay</span>
+            <span className="kpi-icon-box" style={{ background: 'rgba(225, 29, 72, 0.15)', color: '#f43f5e' }}><DollarSign size={18} /></span>
           </div>
-          <div className="kpi-icon-box" style={{ background: 'rgba(225, 29, 72, 0.15)', color: '#f43f5e' }}>
-            <DollarSign size={24} />
-          </div>
-        </div>
-
-        <div className="kpi-card">
-          <div>
-            <div className="kpi-label">Tổng doanh thu hệ thống</div>
-            <div className="kpi-value">
-              {Number(stats.revenueTotal || 0) > 0
-                ? `${(Number(stats.revenueTotal) / 1000000).toFixed(2)} Tr đ`
-                : `${(Number(stats.revenueToday || 0) / 1000000).toFixed(2)} Tr đ`}
-            </div>
-            <div className="kpi-growth">
-              <TrendingUp size={14} /> Tổng vé đã xuất: {stats.ticketsSoldTotal || stats.ticketsSoldToday || 0}
-            </div>
-          </div>
-          <div className="kpi-icon-box" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}>
-            <Ticket size={24} />
+          <div className="kpi-value">{formatVnd(stats.revenueToday)}</div>
+          <div className="kpi-bottom">
+            <span className="kpi-sub">
+              {dayChange === null ? 'Hôm qua chưa có doanh thu' : (
+                <>
+                  <span className={`kpi-delta ${dayChange >= 0 ? 'up' : 'down'}`}>
+                    {dayChange >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                    {dayChange >= 0 ? '+' : ''}{dayChange.toFixed(1)}%
+                  </span>
+                  so với hôm qua
+                </>
+              )}
+            </span>
+            <Sparkline values={weekAmounts} color="#f43f5e" label="Doanh thu 7 ngày" />
           </div>
         </div>
 
-        <div className="kpi-card">
-          <div>
-            <div className="kpi-label">Suất chiếu hôm nay</div>
-            <div className="kpi-value">{stats.activeShowtimes ?? 0}</div>
-            <div className="kpi-growth" style={{ color: '#94a3b8' }}>
-              Trên toàn cụm rạp CGV
-            </div>
+        <div className="kpi-card kpi-card-v2">
+          <div className="kpi-top">
+            <span className="kpi-label">Tổng doanh thu hệ thống</span>
+            <span className="kpi-icon-box" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}><Wallet size={18} /></span>
           </div>
-          <div className="kpi-icon-box" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399' }}>
-            <Calendar size={24} />
+          <div className="kpi-value">{formatVnd(stats.revenueTotal)}</div>
+          <div className="kpi-bottom">
+            <span className="kpi-sub">
+              7 ngày qua: <strong>{formatCompactVnd(stats.revenueThisWeek)}</strong> · {Number(stats.ticketsSoldTotal || 0).toLocaleString('vi-VN')} vé đã bán
+            </span>
           </div>
         </div>
 
-        <div className="kpi-card">
-          <div>
-            <div className="kpi-label">Tỷ lệ lấp đầy ghế hôm nay</div>
-            <div className="kpi-value">{stats.occupancyRate || '—'}</div>
-            <div className="kpi-growth" style={{ color: '#94a3b8' }}>
-              {stats.occupancySeats
+        <div className="kpi-card kpi-card-v2">
+          <div className="kpi-top">
+            <span className="kpi-label">Suất chiếu hôm nay</span>
+            <span className="kpi-icon-box" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399' }}><Calendar size={18} /></span>
+          </div>
+          <div className="kpi-value">{Number(stats.activeShowtimes ?? 0).toLocaleString('vi-VN')} <span className="kpi-unit">suất</span></div>
+          <div className="kpi-bottom">
+            <span className="kpi-sub">
+              <Ticket size={13} /> {Number(stats.ticketsSoldToday || 0).toLocaleString('vi-VN')} vé bán hôm nay
+            </span>
+          </div>
+        </div>
+
+        <div className="kpi-card kpi-card-v2">
+          <div className="kpi-top">
+            <span className="kpi-label">Tỷ lệ lấp đầy ghế hôm nay</span>
+            <span className="kpi-icon-box" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24' }}><Users size={18} /></span>
+          </div>
+          <div className="kpi-value">{occupancyPct === null ? '—' : `${occupancyPct.toFixed(1)}%`}</div>
+          <div className="kpi-bottom" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+            <div className="kpi-meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={occupancyPct ?? 0} aria-label="Tỷ lệ lấp đầy">
+              <div style={{ width: `${Math.min(100, occupancyPct ?? 0)}%` }} />
+            </div>
+            <span className="kpi-sub">
+              {stats.occupancySeats?.total
                 ? `${stats.occupancySeats.sold.toLocaleString('vi-VN')} / ${stats.occupancySeats.total.toLocaleString('vi-VN')} ghế đã bán`
                 : 'Chưa có suất chiếu hôm nay'}
-            </div>
-          </div>
-          <div className="kpi-icon-box" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24' }}>
-            <Users size={24} />
+            </span>
           </div>
         </div>
       </div>
@@ -177,12 +233,12 @@ export default function DashboardPage() {
 
           <div className="revenue-bars">
             {stats.weeklyRevenue?.map((item, idx) => {
-              const maxAmt = 2000000;
-              const pct = Math.min(100, Math.max(12, (Number(item.amount || 0) / maxAmt) * 100));
+              const amt = Number(item.amount || 0);
+              const pct = amt > 0 ? Math.max(4, (amt / weekMax) * 100) : 0;
               return (
                 <div key={idx} className="bar-col">
                   <span className="bar-amount">
-                    {item.amount > 0 ? `${(item.amount / 1000).toFixed(0)}k` : '0'}
+                    {item.amount > 0 ? formatCompactVnd(item.amount) : '0'}
                   </span>
                   <div
                     className="bar-fill"
@@ -209,11 +265,13 @@ export default function DashboardPage() {
             {stats.topMovies && stats.topMovies.length > 0 ? (
               stats.topMovies.map((m, idx) => (
                 <div key={m.movieId || idx} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <img
-                    src={m.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=100'}
-                    alt={m.movieTitle}
-                    style={{ width: 38, height: 50, borderRadius: 6, objectFit: 'cover' }}
-                  />
+                  {m.posterUrl ? (
+                    <img src={m.posterUrl} alt={m.movieTitle} style={{ width: 38, height: 50, borderRadius: 6, objectFit: 'cover' }} />
+                  ) : (
+                    <span style={{ width: 38, height: 50, borderRadius: 6, background: 'var(--admin-bg-surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--admin-text-muted)' }}>
+                      <Film size={16} />
+                    </span>
+                  )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {m.movieTitle}
@@ -228,11 +286,13 @@ export default function DashboardPage() {
             ) : (
               movies.map((m, idx) => (
                 <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <img
-                    src={m.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=100'}
-                    alt={m.title}
-                    style={{ width: 38, height: 50, borderRadius: 6, objectFit: 'cover' }}
-                  />
+                  {m.posterUrl ? (
+                    <img src={m.posterUrl} alt={m.title} style={{ width: 38, height: 50, borderRadius: 6, objectFit: 'cover' }} />
+                  ) : (
+                    <span style={{ width: 38, height: 50, borderRadius: 6, background: 'var(--admin-bg-surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--admin-text-muted)' }}>
+                      <Film size={16} />
+                    </span>
+                  )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {m.title}
