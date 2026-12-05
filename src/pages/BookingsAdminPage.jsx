@@ -23,6 +23,9 @@ export default function BookingsAdminPage() {
   const [notification, setNotification] = useState(null);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  // Hộp thoại từ chối yêu cầu hủy vé (thay cho window.prompt)
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectNote, setRejectNote] = useState('');
 
   const showNotice = (type, message) => {
     setNotification({ type, message });
@@ -90,23 +93,29 @@ export default function BookingsAdminPage() {
     }
   };
 
-  const handleRejectRefundRequest = async (booking) => {
-    const note = window.prompt(
-      `Lý do từ chối yêu cầu hủy vé #${booking.id}` +
-      (booking.refundRequestReason ? `\nKhách ghi: "${booking.refundRequestReason}"` : ''),
-      'Không đáp ứng chính sách hủy vé'
-    );
-    if (note === null) return;
-    if (!note.trim()) {
-      showNotice('error', 'Vui lòng nhập lý do từ chối.');
-      return;
-    }
+  const handleRejectRefundRequest = (booking) => {
+    setRejectTarget(booking);
+    setRejectNote('Không đáp ứng chính sách hủy vé');
+  };
+
+  const closeRejectDialog = () => {
+    if (actionLoadingId) return;
+    setRejectTarget(null);
+    setRejectNote('');
+  };
+
+  const submitRejectRefundRequest = async () => {
+    const booking = rejectTarget;
+    const note = rejectNote;
+    if (!booking || !note.trim()) return;
     setActionLoadingId(booking.id);
     try {
       await AdminApi.rejectRefundRequest(booking.id, note.trim());
       setBookings(prev => prev.map(b => b.id === booking.id
         ? { ...b, refundRequestStatus: 'REJECTED', refundRequestNote: note.trim() } : b));
       showNotice('success', `Đã từ chối yêu cầu hủy vé #${booking.id}. Vé vẫn còn hiệu lực.`);
+      setRejectTarget(null);
+      setRejectNote('');
     } catch (err) {
       showNotice('error', 'Không từ chối được: ' + (err.message || ''));
     } finally {
@@ -709,6 +718,62 @@ export default function BookingsAdminPage() {
             </div>
             <div className="modal-admin-footer">
               <button className="btn-admin-secondary" onClick={() => setSelectedBooking(null)}>Đóng</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Refund Request Modal */}
+      {rejectTarget && (
+        <div className="modal-admin-overlay" onClick={closeRejectDialog}>
+          <div className="modal-admin-window" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
+            <div className="modal-admin-header">
+              <h3 style={{ color: '#fff' }}>Từ chối yêu cầu hủy vé</h3>
+              <button onClick={closeRejectDialog} style={{ color: 'var(--admin-text-muted)' }} aria-label="Đóng">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-admin-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ fontSize: '0.85rem', color: 'var(--admin-text-secondary)' }}>
+                Đơn <code>{String(rejectTarget.id).substring(0, 8)}</code> • {rejectTarget.movieTitle}
+                {rejectTarget.showtimeStart ? ` • ${formatVnDateTime(rejectTarget.showtimeStart)}` : ''}
+              </div>
+              {rejectTarget.refundRequestReason && (
+                <div style={{
+                  background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.3)',
+                  borderRadius: 8, padding: '10px 12px', fontSize: '0.85rem', color: '#fbbf24'
+                }}>
+                  Lý do của khách: "{rejectTarget.refundRequestReason}"
+                </div>
+              )}
+              <div className="form-field">
+                <label htmlFor="reject-note">Lý do từ chối (khách sẽ thấy nội dung này)</label>
+                <textarea
+                  id="reject-note"
+                  rows={3}
+                  maxLength={500}
+                  value={rejectNote}
+                  onChange={e => setRejectNote(e.target.value)}
+                  style={{ resize: 'vertical' }}
+                  autoFocus
+                />
+                {!rejectNote.trim() && (
+                  <span style={{ fontSize: '0.78rem', color: '#f87171' }}>Vui lòng nhập lý do từ chối.</span>
+                )}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
+                Vé vẫn còn hiệu lực sau khi từ chối.
+              </div>
+            </div>
+            <div className="modal-admin-footer">
+              <button className="btn-admin-secondary" onClick={closeRejectDialog} disabled={Boolean(actionLoadingId)}>Hủy</button>
+              <button
+                className="btn-admin-primary"
+                onClick={submitRejectRefundRequest}
+                disabled={!rejectNote.trim() || actionLoadingId === rejectTarget.id}
+              >
+                {actionLoadingId === rejectTarget.id ? 'Đang gửi...' : 'Từ chối yêu cầu'}
+              </button>
             </div>
           </div>
         </div>
