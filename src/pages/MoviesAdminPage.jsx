@@ -9,6 +9,7 @@ import { AdminApi } from '../services/adminApi';
 import { exportMoviesToExcel } from '../services/exportExcel';
 import { realtime, REALTIME_EVENTS } from '../services/realtimeService';
 import { vietnamToday } from '../services/showtimeSlots';
+import { confirmDialog } from '../services/confirmService';
 
 export default function MoviesAdminPage() {
   const [movies, setMovies] = useState([]);
@@ -127,7 +128,11 @@ export default function MoviesAdminPage() {
   };
 
   const handleDeleteMovie = async (movie) => {
-    if (!window.confirm(`Xóa vĩnh viễn phim "${movie.title}"? Chỉ xóa được phim chưa có suất chiếu nào.`)) return;
+    if (!(await confirmDialog({
+      title: 'Xóa phim',
+      message: `Xóa vĩnh viễn phim "${movie.title}"? Chỉ xóa được phim chưa có suất chiếu nào.`,
+      confirmText: 'Xóa vĩnh viễn',
+    }))) return;
     try {
       await AdminApi.deleteMovie(movie.id);
       setMovies(prev => prev.filter(m => m.id !== movie.id));

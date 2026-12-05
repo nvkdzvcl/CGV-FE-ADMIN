@@ -14,6 +14,8 @@ import PromotionsAdminPage from './pages/PromotionsAdminPage';
 import UsersAdminPage from './pages/UsersAdminPage';
 import PaymentsAdminPage from './pages/PaymentsAdminPage';
 import RolesAdminPage from './pages/RolesAdminPage';
+import ConfirmDialogHost from './components/ConfirmDialogHost';
+import { confirmDialog } from './services/confirmService';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => {
@@ -56,8 +58,12 @@ export default function App() {
     };
   }, []);
 
-  const handleLogout = () => {
-    if (window.confirm('Bạn có muốn đăng xuất khỏi trang quản trị?')) {
+  const handleLogout = async () => {
+    if (await confirmDialog({
+      title: 'Đăng xuất',
+      message: 'Bạn có muốn đăng xuất khỏi trang quản trị?',
+      confirmText: 'Đăng xuất',
+    })) {
       clearAdminSession();
       setCurrentUser(null);
     }
@@ -134,6 +140,7 @@ export default function App() {
           </main>
         </div>
       </div>
+      <ConfirmDialogHost />
     </Router>
   );
 }

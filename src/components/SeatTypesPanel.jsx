@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Edit2, Trash2, Plus, Check, X } from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
+import { confirmDialog } from '../services/confirmService';
 
 // Danh mục loại ghế của catalog-service (enum SeatTypeName: NORMAL / VIP / SWEETBOX).
 const SEAT_TYPE_LABELS = {
@@ -63,7 +64,11 @@ export default function SeatTypesPanel({ onNotice }) {
   };
 
   const handleDelete = async (type) => {
-    if (!window.confirm(`Xóa loại ghế ${type.name}? Chỉ xóa được khi không còn ghế nào dùng loại này.`)) return;
+    if (!(await confirmDialog({
+      title: 'Xóa loại ghế',
+      message: `Xóa loại ghế ${type.name}? Chỉ xóa được khi không còn ghế nào dùng loại này.`,
+      confirmText: 'Xóa',
+    }))) return;
     try {
       await AdminApi.deleteSeatType(type.name);
       notify('success', `Đã xóa loại ghế ${type.name}.`);

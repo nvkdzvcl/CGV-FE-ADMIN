@@ -7,6 +7,7 @@ import PromotionModal from '../components/PromotionModal';
 import ExcelImportVoucherModal from '../components/ExcelImportVoucherModal';
 import { AdminApi } from '../services/adminApi';
 import { exportPromotionsToExcel } from '../services/exportExcel';
+import { confirmDialog } from '../services/confirmService';
 
 export default function PromotionsAdminPage() {
   const [promotions, setPromotions] = useState([]);
@@ -67,7 +68,11 @@ export default function PromotionsAdminPage() {
   };
 
   const handleDeletePromotion = async (promo) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa khuyến mãi "${promo.code}"?`)) {
+    if (!(await confirmDialog({
+      title: 'Xóa khuyến mãi',
+      message: `Bạn có chắc muốn xóa khuyến mãi "${promo.code}"?`,
+      confirmText: 'Xóa',
+    }))) {
       return;
     }
     try {

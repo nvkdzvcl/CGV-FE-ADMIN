@@ -8,6 +8,7 @@ import QrScannerModal from '../components/QrScannerModal';
 import { AdminApi, bookingStatusInfo, formatVnDateTime } from '../services/adminApi';
 import { realtime, REALTIME_EVENTS } from '../services/realtimeService';
 import { exportBookingsToExcel } from '../services/exportExcel';
+import { confirmDialog } from '../services/confirmService';
 
 export default function BookingsAdminPage() {
   const [bookings, setBookings] = useState([]);
@@ -124,7 +125,11 @@ export default function BookingsAdminPage() {
   };
 
   const handleRefund = async (bookingId) => {
-    if (!window.confirm(`Xác nhận hoàn vé và hủy đơn #${bookingId}? Tiền sẽ được hoàn qua VNPay, ghế và voucher được giải phóng.`)) {
+    if (!(await confirmDialog({
+      title: 'Hoàn vé và hủy đơn',
+      message: `Hoàn vé và hủy đơn #${String(bookingId).substring(0, 8)}? Tiền sẽ được hoàn qua VNPay, ghế và voucher được giải phóng. Không thể hoàn tác.`,
+      confirmText: 'Hoàn vé',
+    }))) {
       return;
     }
     setActionLoadingId(bookingId);
