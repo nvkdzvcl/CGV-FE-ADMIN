@@ -658,10 +658,12 @@ export default function UsersAdminPage() {
           </span>
           {[
             { key: 'ALL', label: 'Tất cả nhân sự', count: categorized.staffAndManagers.length },
-            { key: 'SUPER_ADMIN', label: '👑 Quản trị tối cao', count: categorized.staffAndManagers.filter(u => (u.roles || [u.role]).includes('SUPER_ADMIN')).length },
-            { key: 'CINEMA_MANAGER', label: '🏢 Quản lý cụm rạp', count: categorized.staffAndManagers.filter(u => (u.roles || [u.role]).includes('CINEMA_MANAGER')).length },
-            { key: 'TICKET_STAFF', label: '🎟️ Nhân viên soát vé', count: categorized.staffAndManagers.filter(u => (u.roles || [u.role]).includes('TICKET_STAFF')).length },
-            { key: 'CONTENT_MANAGER', label: 'Nội dung', count: categorized.staffAndManagers.filter(u => (u.roles || [u.role]).includes('CONTENT_MANAGER')).length }
+            // Sinh từ danh sách vai trò quản lý để không sót vai trò nào (trước đây thiếu ADMIN, MARKETING)
+            ...MANAGEMENT_ROLES.map(role => ({
+              key: role,
+              label: ROLE_DETAILS[role]?.title || role,
+              count: categorized.staffAndManagers.filter(u => (u.roles || [u.role]).includes(role)).length,
+            })).filter(f => f.count > 0 || staffRoleFilter === f.key),
           ].map(f => (
             <button
               key={f.key}

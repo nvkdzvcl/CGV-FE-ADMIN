@@ -1,0 +1,56 @@
+/* Chọn giờ bắt đầu suất chiếu dạng nút theo buổi */
+
+.slot-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: var(--admin-bg-input);
+}
+
+.slot-group { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; align-items: start; }
+.slot-group-label { font-size: 0.74rem; font-weight: 700; color: var(--admin-text-muted); padding-top: 6px; }
+.slot-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.slot-chip {
+  min-width: 58px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--admin-border);
+  background: var(--admin-bg-card);
+  color: var(--admin-text-main);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.slot-chip:hover { border-color: rgba(56, 189, 248, 0.6); }
+.slot-chip.on { background: rgba(14, 165, 233, 0.2); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 0 1px #38bdf8 inset; }
+
+.slot-empty {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(245, 158, 11, 0.5);
+  color: #fbbf24;
+  font-size: 0.82rem;
+}
+
+.slot-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--admin-bg-surface);
+  border: 1px solid var(--admin-border);
+  font-size: 0.84rem;
+  color: var(--admin-text-secondary);
+}
+
+.slot-summary strong { color: #fff; }

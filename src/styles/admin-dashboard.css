@@ -124,3 +124,36 @@
   color: var(--admin-text-secondary);
   font-weight: 600;
 }
+/* ── Thẻ KPI: nhãn + icon, số lớn, dòng phụ / sparkline ── */
+.kpi-card.kpi-card-v2 {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 150px;
+}
+
+.kpi-card-v2 .kpi-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.kpi-card-v2 .kpi-label { margin: 0; font-size: 0.84rem; }
+.kpi-card-v2 .kpi-icon-box { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; }
+.kpi-card-v2 .kpi-value { font-size: clamp(1.35rem, 1.6vw, 1.8rem); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.kpi-card-v2 .kpi-unit { font-size: 0.9rem; font-weight: 600; color: var(--admin-text-secondary); }
+.kpi-card-v2 .kpi-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+
+.kpi-sub {
+  font-size: 0.76rem;
+  color: var(--admin-text-muted);
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.kpi-sub strong { color: var(--admin-text-secondary); }
+
+.kpi-delta { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; }
+.kpi-delta.up { color: #34d399; }
+.kpi-delta.down { color: #f87171; }
+
+.kpi-meter { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.kpi-meter div { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #f59e0b, #fbbf24); transition: width 0.5s ease; }

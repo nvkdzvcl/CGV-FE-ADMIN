@@ -1412,6 +1412,7 @@ export default function CinemasAdminPage() {
       {seatsModal && (
         <SeatsManagementModal
           room={seatsModal}
+          cinemaName={selectedCinema?.name}
           onClose={() => setSeatsModal(null)}
         />
       )}
