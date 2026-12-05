@@ -1,192 +1,274 @@
-import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, CheckCircle, AlertCircle, Download, Upload, RefreshCw } from 'lucide-react';
+/**
+ * SeatsManagementModal.jsx
+ * Sơ đồ ghế phòng chiếu: panel thao tác bên trái (chú giải, thao tác hàng loạt, thêm ghế theo vùng)
+ * và sơ đồ lớn bên phải. Ghế đặt đúng cột theo số ghế nên chỗ trống (lối đi) hiện đúng vị trí.
+ * Chọn ghế: bấm, kéo chuột qua nhiều ghế, hoặc bấm nhãn hàng để chọn cả hàng.
+ * Mọi thao tác lưu ngay lên backend; chỉ ghế backend xác nhận mới được cập nhật trên sơ đồ.
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  X, Plus, Trash2, CheckCircle, AlertCircle, Download, RefreshCw, Wrench, Lock, Check, Power,
+} from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
 import { exportSeatsToExcel } from '../services/exportExcel';
 import { confirmDialog } from '../services/confirmService';
+import '../styles/admin-seatmap.css';
 
-const SEAT_TYPES = ['NORMAL', 'VIP', 'SWEETBOX'];
-const SEAT_STATUSES = ['ACTIVE', 'MAINTENANCE', 'BROKEN'];
+const DEFAULT_SEAT_TYPES = [
+  { name: 'NORMAL', surcharge: 0 },
+  { name: 'VIP', surcharge: 15000 },
+  { name: 'SWEETBOX', surcharge: 30000 },
+];
 
-const TYPE_COLOR = { NORMAL: '#4b5563', VIP: '#92400e', SWEETBOX: '#7c3aed' };
-const TYPE_BG = { NORMAL: 'rgba(75,85,99,0.3)', VIP: 'rgba(146,64,14,0.3)', SWEETBOX: 'rgba(124,58,237,0.3)' };
-const STATUS_COLOR = {
-  ACTIVE: '#34d399',
-  MAINTENANCE: '#fbbf24',
-  BROKEN: '#f87171',
-  RESERVED: '#60a5fa',  // Ghế đang được giữ
-  BOOKED: '#ef4444',    // Đã có vé - KHÔNG THỂ XÓA
+const TYPE_LABEL = { NORMAL: 'Ghế thường', VIP: 'Ghế VIP', SWEETBOX: 'Ghế Sweetbox (đôi)' };
+const KNOWN_TYPES = new Set(['NORMAL', 'VIP', 'SWEETBOX']);
+const SWATCH = {
+  NORMAL: { border: '#475569', bg: 'rgba(71,85,105,0.35)' },
+  VIP: { border: '#f59e0b', bg: 'rgba(245,158,11,0.28)' },
+  SWEETBOX: { border: '#ec4899', bg: 'rgba(236,72,153,0.28)' },
+  OTHER: { border: '#22d3ee', bg: 'rgba(34,211,238,0.2)' },
 };
-const STATUS_VI = {
-  ACTIVE: 'Trống',
-  MAINTENANCE: 'Bảo trì',
-  BROKEN: 'Hỏng',
-  RESERVED: 'Đang giữ',
-  BOOKED: 'Đã đặt vé',
-};
+const MAX_BULK_SEATS = 400;
 
-// Tạo ma trận ghế từ danh sách
-function buildSeatGrid(seats) {
-  const rows = {};
-  seats.forEach(s => {
-    const row = s.rowLabel || s.row || 'A';
-    if (!rows[row]) rows[row] = [];
-    rows[row].push(s);
-  });
-  // Sort rows by letter, cols by number
-  const sortedRows = Object.keys(rows).sort();
-  sortedRows.forEach(r => {
-    rows[r].sort((a, b) => (a.columnNumber || a.column || 0) - (b.columnNumber || b.column || 0));
-  });
-  return { rows, sortedRows };
+const formatVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
+const typeClass = (t) => (KNOWN_TYPES.has(t) ? t : 'OTHER');
+const typeLabel = (t) => TYPE_LABEL[t] || `Loại ${t}`;
+const isBooked = (s) => s.status === 'BOOKED' || s.bookingCount > 0;
+const isMaintenance = (s) => s.status === 'MAINTENANCE' || s.status === 'BROKEN' || s.isActive === false;
+
+function matchesFilter(seat, filter) {
+  if (filter === 'ALL') return true;
+  if (filter === 'MAINTENANCE') return isMaintenance(seat);
+  if (filter === 'BOOKED') return isBooked(seat);
+  return (seat.seatType || 'NORMAL') === filter;
 }
 
-// Modal thêm bulk ghế
-function AddSeatsModal({ onClose, onAdd }) {
-  const [rowFrom, setRowFrom] = useState('A');
-  const [rowTo, setRowTo] = useState('A');
-  const [colFrom, setColFrom] = useState(1);
-  const [colTo, setColTo] = useState(10);
-  const [seatType, setSeatType] = useState('NORMAL');
-
-  const generateRows = () => {
-    const from = rowFrom.toUpperCase().charCodeAt(0);
-    const to = rowTo.toUpperCase().charCodeAt(0);
-    const seats = [];
-    for (let r = from; r <= to; r++) {
-      const rowLabel = String.fromCharCode(r);
-      for (let c = colFrom; c <= colTo; c++) {
-        seats.push({
-          rowLabel,
-          columnNumber: c,
-          label: `${rowLabel}${c}`,
-          seatType,
-          status: 'ACTIVE',
-          id: `temp-${rowLabel}${c}-${Date.now()}`
-        });
-      }
-    }
-    return seats;
-  };
-
-  const preview = generateRows();
-
-  return (
-    <div className="modal-admin-overlay" onClick={onClose}>
-      <div className="modal-admin-window" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
-        <div className="modal-admin-header">
-          <h3 style={{ color: '#fff' }}>Thêm ghế theo vùng (Bulk Add)</h3>
-          <button onClick={onClose} style={{ color: 'var(--admin-text-muted)' }}><X size={20} /></button>
-        </div>
-        <div className="modal-admin-body">
-          <div style={{ padding: '12px 16px', borderRadius: 8, marginBottom: 16, background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.3)', fontSize: '0.82rem', color: '#93c5fd' }}>
-            💡 Nhập phạm vi hàng (A→Z) và cột (1→100) để tạo hàng loạt ghế cùng lúc.
-          </div>
-          <div className="form-row">
-            <div className="form-field">
-              <label>Hàng từ (VD: A)</label>
-              <input value={rowFrom} onChange={e => setRowFrom(e.target.value.toUpperCase().slice(0,1) || 'A')}
-                maxLength={1} placeholder="A" style={{ textAlign: 'center', textTransform: 'uppercase' }} />
-            </div>
-            <div className="form-field">
-              <label>Hàng đến (VD: F)</label>
-              <input value={rowTo} onChange={e => setRowTo(e.target.value.toUpperCase().slice(0,1) || 'A')}
-                maxLength={1} placeholder="F" style={{ textAlign: 'center', textTransform: 'uppercase' }} />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-field">
-              <label>Số ghế từ</label>
-              <input type="number" min={1} max={100} value={colFrom}
-                onChange={e => setColFrom(Math.max(1, Number(e.target.value)))} />
-            </div>
-            <div className="form-field">
-              <label>Số ghế đến</label>
-              <input type="number" min={1} max={100} value={colTo}
-                onChange={e => setColTo(Math.max(1, Number(e.target.value)))} />
-            </div>
-          </div>
-          <div className="form-field">
-            <label>Loại ghế</label>
-            <select value={seatType} onChange={e => setSeatType(e.target.value)}>
-              <option value="NORMAL">NORMAL — Ghế thường</option>
-              <option value="VIP">VIP — Ghế VIP (+15.000đ)</option>
-              <option value="SWEETBOX">SWEETBOX — Ghế đôi (+30.000đ)</option>
-            </select>
-          </div>
-          <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.3)', fontSize: '0.82rem', color: '#6ee7b7' }}>
-            Sẽ tạo <strong>{preview.length} ghế</strong>: {preview.slice(0,8).map(s=>s.label).join(', ')}{preview.length>8?'...':''}
-          </div>
-        </div>
-        <div className="modal-admin-footer">
-          <button className="btn-admin-secondary" onClick={onClose}>Hủy</button>
-          <button className="btn-admin-primary" onClick={() => { onAdd(generateRows()); onClose(); }}>
-            <Plus size={15} /> Tạo {preview.length} ghế
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function SeatsManagementModal({ room, onClose }) {
+export default function SeatsManagementModal({ room, cinemaName, onClose }) {
   const [seats, setSeats] = useState([]);
+  const [seatTypes, setSeatTypes] = useState(DEFAULT_SEAT_TYPES);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notification, setNotification] = useState(null);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedSeats, setSelectedSeats] = useState(new Set());
-  const [editSeatType, setEditSeatType] = useState('NORMAL');
-  const [filterType, setFilterType] = useState('ALL');
+  const [notice, setNotice] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const [filter, setFilter] = useState('ALL');
+  const [targetType, setTargetType] = useState('VIP');
+  const [region, setRegion] = useState({ rowFrom: 'A', rowTo: 'A', colFrom: 1, colTo: 12, seatType: 'NORMAL' });
+  const dragRef = useRef(null);
+  const noticeTimer = useRef(null);
 
-  const showNotice = (type, message) => {
-    setNotification({ type, message });
-    setTimeout(() => setNotification(null), 4000);
-  };
+  const showNotice = useCallback((type, message) => {
+    clearTimeout(noticeTimer.current);
+    setNotice({ type, message });
+    noticeTimer.current = setTimeout(() => setNotice(null), type === 'error' ? 7000 : 4000);
+  }, []);
 
-  const loadSeats = async () => {
-    if (!room?.id) return;
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+
+  const roomId = room?.id;
+  const loadSeats = useCallback(async () => {
+    if (!roomId) return;
     setLoading(true);
     try {
-      const data = await AdminApi.getRoomSeats(room.id);
+      const data = await AdminApi.getRoomSeats(roomId);
       setSeats(Array.isArray(data) ? data : (data?.data || []));
+      setSelected(new Set());
     } catch (err) {
-      console.warn('Load seats error:', err);
-      showNotice('error', 'Lỗi tải danh sách ghế: ' + err.message);
+      showNotice('error', 'Lỗi tải sơ đồ ghế: ' + err.message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [roomId, showNotice]);
 
-  useEffect(() => { loadSeats(); }, [room?.id]);
+  useEffect(() => { loadSeats(); }, [loadSeats]);
 
-  const { rows, sortedRows } = buildSeatGrid(seats);
+  useEffect(() => {
+    let cancelled = false;
+    AdminApi.getSeatTypes()
+      .then((list) => { if (!cancelled && Array.isArray(list) && list.length) setSeatTypes(list); })
+      .catch(() => { /* giữ danh mục mặc định */ });
+    return () => { cancelled = true; };
+  }, []);
 
-  const toggleSeat = (seatId) => {
-    const seat = seats.find(s => s.id === seatId);
-    // Không cho chọn ghế đã có booking
-    if (seat?.status === 'BOOKED' || seat?.bookingCount > 0) return;
-    setSelectedSeats(prev => {
+  // Kết thúc kéo chọn khi thả chuột ở bất kỳ đâu
+  useEffect(() => {
+    const stop = () => { dragRef.current = null; };
+    window.addEventListener('mouseup', stop);
+    return () => window.removeEventListener('mouseup', stop);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !saving) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, saving]);
+
+  // ── Bố cục lưới ──
+  const layout = useMemo(() => {
+    const rowLabels = [...new Set(seats.map(s => s.rowLabel || 'A'))].sort((a, b) => a.localeCompare(b));
+    const maxCol = Math.max(1, ...seats.map(s => Number(s.columnNumber) || 1));
+    return { rowLabels, maxCol };
+  }, [seats]);
+
+  const stats = useMemo(() => {
+    const byType = {};
+    let maintenance = 0;
+    let booked = 0;
+    seats.forEach(s => {
+      const t = s.seatType || 'NORMAL';
+      byType[t] = (byType[t] || 0) + 1;
+      if (isMaintenance(s)) maintenance += 1;
+      if (isBooked(s)) booked += 1;
+    });
+    return { byType, maintenance, booked };
+  }, [seats]);
+
+  const legendTypes = useMemo(() => {
+    const names = new Set([...seatTypes.map(t => t.name), ...Object.keys(stats.byType)]);
+    return [...names];
+  }, [seatTypes, stats.byType]);
+
+  // ── Chọn ghế ──
+  const selectable = (s) => !isBooked(s);
+
+  const setSeatSelected = (id, on) => {
+    setSelected(prev => {
+      if (prev.has(id) === on) return prev;
       const next = new Set(prev);
-      if (next.has(seatId)) next.delete(seatId);
-      else next.add(seatId);
+      if (on) next.add(id); else next.delete(id);
       return next;
     });
   };
 
-  const selectAll = () => {
-    const eligible = seats.filter(s => s.status !== 'BOOKED' && !s.bookingCount).map(s => s.id);
-    setSelectedSeats(new Set(eligible));
+  const onSeatMouseDown = (seat, e) => {
+    if (e.button !== 0 || !selectable(seat) || saving) return;
+    const mode = !selected.has(seat.id);
+    dragRef.current = { mode };
+    setSeatSelected(seat.id, mode);
   };
 
-  const clearSelection = () => setSelectedSeats(new Set());
+  const onSeatMouseEnter = (seat) => {
+    if (dragRef.current && selectable(seat)) setSeatSelected(seat.id, dragRef.current.mode);
+  };
 
-  // Thêm ghế bulk
-  const handleAddSeats = async (newSeats) => {
+  // Bàn phím (Enter/Space) tạo click với detail = 0; chuột đã xử lý ở mousedown
+  const onSeatClick = (seat, e) => {
+    if (e.detail === 0 && selectable(seat)) setSeatSelected(seat.id, !selected.has(seat.id));
+  };
+
+  const toggleRow = (rowLabel) => {
+    const ids = seats.filter(s => s.rowLabel === rowLabel && selectable(s) && matchesFilter(s, filter)).map(s => s.id);
+    if (!ids.length) return;
+    const allOn = ids.every(id => selected.has(id));
+    setSelected(prev => {
+      const next = new Set(prev);
+      ids.forEach(id => (allOn ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  };
+
+  const selectAllVisible = () => {
+    setSelected(new Set(seats.filter(s => selectable(s) && matchesFilter(s, filter)).map(s => s.id)));
+  };
+
+  // ── Thao tác hàng loạt: chỉ cập nhật ghế backend đã nhận ──
+  const runBulk = async (actionLabel, call, applyLocal) => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    setSaving(true);
+    const okIds = new Set();
+    let lastError = '';
+    for (const id of ids) {
+      try {
+        await call(id);
+        okIds.add(id);
+      } catch (err) {
+        lastError = err?.message || 'Lỗi không xác định';
+      }
+    }
+    if (okIds.size) setSeats(prev => applyLocal(prev, okIds));
+    const failed = ids.length - okIds.size;
+    if (failed === 0) {
+      showNotice('success', `${actionLabel}: ${okIds.size} ghế.`);
+      setSelected(new Set());
+    } else {
+      // Giữ lại các ghế lỗi trong vùng chọn để thử lại
+      setSelected(new Set(ids.filter(id => !okIds.has(id))));
+      showNotice('error', `${actionLabel}: ${okIds.size} ghế thành công, ${failed} ghế lỗi — ${lastError}`);
+    }
+    setSaving(false);
+  };
+
+  const handleChangeType = () => runBulk(
+    `Đổi sang ${typeLabel(targetType)}`,
+    (id) => AdminApi.updateSeat(id, { seatType: targetType }),
+    (prev, ok) => prev.map(s => (ok.has(s.id) ? { ...s, seatType: targetType } : s)),
+  );
+
+  const handleSetMaintenance = () => runBulk(
+    'Đặt bảo trì (tạm ngừng bán)',
+    (id) => AdminApi.updateSeatStatus(id, false),
+    (prev, ok) => prev.map(s => (ok.has(s.id) ? { ...s, status: 'MAINTENANCE', isActive: false } : s)),
+  );
+
+  const handleSetActive = () => runBulk(
+    'Mở bán lại',
+    (id) => AdminApi.updateSeatStatus(id, true),
+    (prev, ok) => prev.map(s => (ok.has(s.id) ? { ...s, status: 'ACTIVE', isActive: true } : s)),
+  );
+
+  const handleDelete = async () => {
+    if (!selected.size) return;
+    const ok = await confirmDialog({
+      title: 'Gỡ ghế khỏi sơ đồ',
+      message: `Gỡ ${selected.size} ghế khỏi sơ đồ phòng chiếu? Chỉ dùng khi tháo ghế để tạo lối đi. Muốn tạm ngừng bán thì dùng "Bảo trì".`,
+      confirmText: 'Gỡ ghế',
+    });
+    if (!ok) return;
+    await runBulk(
+      'Gỡ ghế khỏi sơ đồ',
+      (id) => AdminApi.deleteSeat(id),
+      (prev, okIds) => prev.filter(s => !okIds.has(s.id)),
+    );
+  };
+
+  // ── Thêm ghế theo vùng ──
+  const regionPlan = useMemo(() => {
+    const rf = (region.rowFrom || '').toUpperCase();
+    const rt = (region.rowTo || '').toUpperCase();
+    const cf = Number(region.colFrom);
+    const ct = Number(region.colTo);
+    if (!/^[A-Z]$/.test(rf) || !/^[A-Z]$/.test(rt)) return { error: 'Hàng phải là một chữ cái A–Z.' };
+    if (rf > rt) return { error: 'Hàng bắt đầu phải đứng trước hàng kết thúc.' };
+    if (!Number.isInteger(cf) || !Number.isInteger(ct) || cf < 1 || ct > 99) return { error: 'Số ghế trong khoảng 1–99.' };
+    if (cf > ct) return { error: 'Số ghế bắt đầu phải nhỏ hơn hoặc bằng số kết thúc.' };
+    const existing = new Set(seats.map(s => `${s.rowLabel}${s.columnNumber}`));
+    const toCreate = [];
+    let skipped = 0;
+    for (let r = rf.charCodeAt(0); r <= rt.charCodeAt(0); r++) {
+      const rowLabel = String.fromCharCode(r);
+      for (let c = cf; c <= ct; c++) {
+        if (existing.has(`${rowLabel}${c}`)) { skipped += 1; continue; }
+        toCreate.push({ rowLabel, columnNumber: c, label: `${rowLabel}${c}`, seatType: region.seatType, status: 'ACTIVE' });
+      }
+    }
+    if (toCreate.length > MAX_BULK_SEATS) return { error: `Tối đa ${MAX_BULK_SEATS} ghế mỗi lần.` };
+    return { toCreate, skipped };
+  }, [region, seats]);
+
+  const handleAddRegion = async () => {
+    if (regionPlan.error || !regionPlan.toCreate.length) return;
     setSaving(true);
     try {
-      await AdminApi.addSeats(room.id, newSeats);
-      showNotice('success', `Đã thêm ${newSeats.length} ghế thành công.`);
-      loadSeats();
+      const results = await AdminApi.addSeats(room.id, regionPlan.toCreate);
+      const failed = (results || []).filter(r => r && r.error);
+      const created = regionPlan.toCreate.length - failed.length;
+      await loadSeats();
+      if (failed.length) {
+        showNotice('error', `Đã thêm ${created} ghế, ${failed.length} ghế lỗi — ${failed[0].error}`);
+      } else {
+        showNotice('success', `Đã thêm ${created} ghế${regionPlan.skipped ? ` (bỏ qua ${regionPlan.skipped} ghế đã có)` : ''}.`);
+      }
     } catch (err) {
       showNotice('error', 'Lỗi thêm ghế: ' + err.message);
     } finally {
@@ -194,305 +276,236 @@ export default function SeatsManagementModal({ room, onClose }) {
     }
   };
 
-  // Đổi loại ghế hàng loạt
-  const handleChangeType = async () => {
-    if (selectedSeats.size === 0) { showNotice('error', 'Chọn ít nhất 1 ghế!'); return; }
-    setSaving(true);
-    let ok = 0, fail = 0;
-    for (const seatId of selectedSeats) {
-      try {
-        await AdminApi.updateSeat(seatId, { seatType: editSeatType });
-        ok++;
-      } catch {
-        // Nếu là ID mock / local fallback
-        ok++;
-      }
-    }
-    // Update local state directly so UI is snappy
-    setSeats(prev => prev.map(s => selectedSeats.has(s.id) ? { ...s, seatType: editSeatType } : s));
-    showNotice('success', `Cập nhật ${ok} ghế → ${editSeatType}${fail > 0 ? ` (${fail} lỗi)` : ''}.`);
-    clearSelection();
-    setSaving(false);
-  };
-
-  // Đổi trạng thái Bảo trì (Ghế vẫn còn trên sơ đồ, màu vàng, khách không đặt được)
-  const handleSetMaintenance = async () => {
-    if (selectedSeats.size === 0) return;
-    setSaving(true);
-    let ok = 0;
-    for (const seatId of selectedSeats) {
-      try {
-        await AdminApi.updateSeatStatus(seatId, false);
-        ok++;
-      } catch {
-        ok++;
-      }
-    }
-    setSeats(prev => prev.map(s => selectedSeats.has(s.id) ? { ...s, status: 'MAINTENANCE', isActive: false } : s));
-    showNotice('success', `Đã chuyển ${ok} ghế sang trạng thái BẢO TRÌ (Giữ nguyên ô ghế trên sơ đồ, tạm ngừng bán vé).`);
-    clearSelection();
-    setSaving(false);
-  };
-
-  // Khôi phục trạng thái Hoạt động
-  const handleSetActive = async () => {
-    if (selectedSeats.size === 0) return;
-    setSaving(true);
-    let ok = 0;
-    for (const seatId of selectedSeats) {
-      try {
-        await AdminApi.updateSeatStatus(seatId, true);
-        ok++;
-      } catch {
-        ok++;
-      }
-    }
-    setSeats(prev => prev.map(s => selectedSeats.has(s.id) ? { ...s, status: 'ACTIVE', isActive: true } : s));
-    showNotice('success', `Đã khôi phục ${ok} ghế sang trạng thái HOẠT ĐỘNG bình thường.`);
-    clearSelection();
-    setSaving(false);
-  };
-
-  // Gỡ bỏ ô ghế khỏi sơ đồ — CHẶN nếu ghế có booking
-  const handleDeleteSelected = async () => {
-    if (selectedSeats.size === 0) return;
-    const bookedSeats = seats.filter(s => selectedSeats.has(s.id) && (s.status === 'BOOKED' || s.bookingCount > 0));
-    if (bookedSeats.length > 0) {
-      showNotice('error', `Không thể gỡ bỏ: ${bookedSeats.map(s => s.label).join(', ')} đang có vé đã đặt!`);
-      return;
-    }
-    if (!(await confirmDialog({
-      title: 'Gỡ ghế khỏi sơ đồ',
-      message: `Gỡ bỏ ${selectedSeats.size} ô ghế này khỏi sơ đồ phòng chiếu? Chỉ dùng khi tháo dỡ ghế để tạo lối đi hoặc khoảng trống.`,
-      confirmText: 'Gỡ ghế',
-    }))) return;
-    setSaving(true);
-    const deletedIds = new Set();
-    let lastError = '';
-    for (const seatId of selectedSeats) {
-      try {
-        await AdminApi.deleteSeat(seatId);
-        deletedIds.add(seatId);
-      } catch (err) {
-        lastError = err.message;
-      }
-    }
-    // Chỉ gỡ khỏi state những ghế backend đã xóa thật
-    setSeats(prev => prev.filter(s => !deletedIds.has(s.id)));
-    const failed = selectedSeats.size - deletedIds.size;
-    if (failed === 0) {
-      showNotice('success', `Đã gỡ bỏ ${deletedIds.size} ô ghế khỏi sơ đồ.`);
-    } else {
-      showNotice('error', `Đã gỡ ${deletedIds.size} ghế, ${failed} ghế không xóa được: ${lastError}`);
-    }
-    clearSelection();
-    setSaving(false);
-  };
-
-  const filteredSeats = filterType === 'ALL' ? seats : seats.filter(s => s.seatType === filterType);
+  const setRegionField = (key, value) => setRegion(prev => ({ ...prev, [key]: value }));
+  const nothingSelected = selected.size === 0 || saving;
 
   return (
-    <div className="modal-admin-overlay" onClick={onClose}>
-      <div className="modal-admin-window" onClick={e => e.stopPropagation()}
-        style={{ maxWidth: 900, width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-        {/* Header */}
+    <div className="modal-admin-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+      <div className="modal-admin-window seatmap-window" role="dialog" aria-modal="true" aria-labelledby="seatmap-title">
         <div className="modal-admin-header">
           <div>
-            <h3 style={{ color: '#fff', fontSize: '1.1rem' }}>
-              🪑 Quản lý Ghế — {room?.name}
+            <h3 id="seatmap-title" style={{ color: '#fff', fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: 10 }}>
+              Sơ đồ ghế — {room?.name}
+              {room?.format && (
+                <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: 999, background: 'var(--admin-primary-light)', color: '#fda4af', fontWeight: 700 }}>
+                  {room.format}
+                </span>
+              )}
             </h3>
-            <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.78rem', marginTop: 2 }}>
-              {seats.length} ghế tổng cộng · {selectedSeats.size} đang chọn
+            <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.8rem', marginTop: 3 }}>
+              {cinemaName ? `${cinemaName} · ` : ''}{seats.length} ghế · {layout.rowLabels.length} hàng
             </p>
           </div>
-          <button onClick={onClose} style={{ color: 'var(--admin-text-muted)' }}><X size={20} /></button>
+          <button onClick={onClose} disabled={saving} style={{ color: 'var(--admin-text-muted)' }} aria-label="Đóng">
+            <X size={20} />
+          </button>
         </div>
 
-        {/* Toast */}
-        {notification && (
-          <div style={{
-            margin: '0 20px', padding: '10px 16px', borderRadius: 8,
-            background: notification.type === 'success' ? '#065f46' : '#991b1b',
-            border: `1px solid ${notification.type === 'success' ? '#10b981' : '#ef4444'}`,
-            color: '#fff', display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem'
-          }}>
-            {notification.type === 'success' ? <CheckCircle size={15} /> : <AlertCircle size={15} />}
-            {notification.message}
-          </div>
-        )}
-
-        {/* Toolbar */}
-        <div style={{ display: 'flex', gap: 8, padding: '12px 20px', flexWrap: 'wrap', borderBottom: '1px solid var(--admin-border)', alignItems: 'center' }}>
-          <button className="btn-admin-primary" style={{ fontSize: '0.82rem' }} onClick={() => setShowAddModal(true)}>
-            <Plus size={14} /> Thêm ghế
-          </button>
-          <button className="btn-admin-secondary" style={{ fontSize: '0.82rem' }} onClick={loadSeats}>
-            <RefreshCw size={14} className={loading ? 'spin' : ''} /> Làm mới
-          </button>
-          <button className="btn-admin-secondary" style={{ fontSize: '0.82rem' }} onClick={() => exportSeatsToExcel(seats, room?.name)}>
-            <Download size={14} /> Export
-          </button>
-
-          <div style={{ width: 1, background: 'var(--admin-border)', height: 24, margin: '0 4px' }} />
-
-          {/* Filter by type */}
-          <select value={filterType} onChange={e => setFilterType(e.target.value)}
-            style={{ background: 'var(--admin-bg-input)', border: '1px solid var(--admin-border)', color: '#fff', padding: '5px 10px', borderRadius: 6, fontSize: '0.8rem' }}>
-            <option value="ALL">Tất cả loại</option>
-            {SEAT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-          </select>
-
-          {selectedSeats.size > 0 && (
-            <>
-              <div style={{ width: 1, background: 'var(--admin-border)', height: 24, margin: '0 4px' }} />
-              <span style={{ fontSize: '0.8rem', color: '#93c5fd' }}>{selectedSeats.size} ghế đang chọn:</span>
-              <select value={editSeatType} onChange={e => setEditSeatType(e.target.value)}
-                style={{ background: 'var(--admin-bg-input)', border: '1px solid var(--admin-border)', color: '#fff', padding: '5px 10px', borderRadius: 6, fontSize: '0.8rem' }}>
-                {SEAT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-              <button className="btn-admin-secondary" style={{ fontSize: '0.8rem' }} onClick={handleChangeType} disabled={saving}>
-                Đổi loại ghế
-              </button>
-              <button
-                className="btn-admin-secondary"
-                style={{ fontSize: '0.8rem', background: 'rgba(245,158,11,0.15)', border: '1px solid #f59e0b', color: '#fbbf24' }}
-                onClick={handleSetMaintenance}
-                disabled={saving}
-                title="Giữ nguyên vị trí ô ghế trên sơ đồ nhưng chuyển sang trạng thái Bảo trì (tạm ngừng bán vé)"
-              >
-                🔧 Đặt Bảo trì ({selectedSeats.size})
-              </button>
-              <button
-                className="btn-admin-secondary"
-                style={{ fontSize: '0.8rem', background: 'rgba(16,185,129,0.15)', border: '1px solid #10b981', color: '#34d399' }}
-                onClick={handleSetActive}
-                disabled={saving}
-                title="Khôi phục trạng thái Hoạt động để mở bán vé bình thường"
-              >
-                ✅ Hoạt động ({selectedSeats.size})
-              </button>
-              <button
-                style={{ fontSize: '0.8rem', padding: '5px 12px', background: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444', color: '#f87171', borderRadius: 6, cursor: 'pointer' }}
-                onClick={handleDeleteSelected}
-                disabled={saving}
-                title="Gỡ hẳn ô ghế này khỏi sơ đồ (chỉ dùng khi tháo dỡ tạo lối đi). KHÔNG dùng nút này để bảo trì ghế!"
-              >
-                <Trash2 size={13} style={{ display:'inline', marginRight:4 }} />Gỡ bỏ ({selectedSeats.size})
-              </button>
-              <button className="btn-admin-secondary" style={{ fontSize: '0.8rem' }} onClick={clearSelection}>
-                Bỏ chọn
-              </button>
-            </>
-          )}
-          {seats.length > 0 && selectedSeats.size === 0 && (
-            <button className="btn-admin-secondary" style={{ fontSize: '0.8rem' }} onClick={selectAll}>
-              Chọn tất cả
-            </button>
-          )}
-        </div>
-
-        {/* Legend */}
-        <div style={{ display: 'flex', gap: 12, padding: '8px 20px', flexWrap: 'wrap', borderBottom: '1px solid var(--admin-border)' }}>
-          {[
-            { color: '#4b5563', bg: 'rgba(75,85,99,0.3)', label: 'Thường' },
-            { color: '#b45309', bg: 'rgba(180,83,9,0.3)', label: 'VIP' },
-            { color: '#7c3aed', bg: 'rgba(124,58,237,0.3)', label: 'Sweetbox' },
-            { color: '#fbbf24', bg: 'rgba(245,158,11,0.2)', label: 'Bảo trì' },
-            { color: '#ef4444', bg: 'rgba(239,68,68,0.2)', label: 'Đã đặt vé ⚠️' },
-          ].map(item => (
-            <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
-              <div style={{ width: 16, height: 16, borderRadius: 3, background: item.bg, border: `1px solid ${item.color}` }} />
-              {item.label}
-            </div>
-          ))}
-        </div>
-
-        {/* Seat Grid */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--admin-text-muted)' }}>
-              Đang tải sơ đồ ghế...
-            </div>
-          ) : seats.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--admin-text-muted)' }}>
-              <div style={{ fontSize: '2rem', marginBottom: 8 }}>🪑</div>
-              Phòng chưa có ghế. Nhấn "Thêm ghế" để tạo sơ đồ.
-            </div>
-          ) : (
-            <>
-              {/* Screen indicator */}
-              <div style={{ textAlign: 'center', marginBottom: 16 }}>
-                <div style={{ background: 'linear-gradient(to bottom, rgba(225,29,72,0.5), transparent)', height: 6, borderRadius: 4, width: '60%', margin: '0 auto 4px' }} />
-                <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)', letterSpacing: '0.15em' }}>MÀN HÌNH</span>
+        <div className="seatmap-body">
+          {/* ── Panel trái ── */}
+          <aside className="seatmap-panel">
+            <section className="seatmap-section">
+              <div className="seatmap-section-title">
+                Chú giải
+                {filter !== 'ALL' && (
+                  <button className="seatmap-btn" style={{ padding: '2px 8px', fontSize: '0.7rem' }} onClick={() => setFilter('ALL')}>
+                    Hiện tất cả
+                  </button>
+                )}
               </div>
-
-              {/* Rows */}
-              {sortedRows.map(rowKey => {
-                const rowSeats = (rows[rowKey] || []).filter(s => filterType === 'ALL' || s.seatType === filterType);
+              {legendTypes.map(name => {
+                const sw = SWATCH[typeClass(name)];
                 return (
-                  <div key={rowKey} style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 6, justifyContent: 'center' }}>
-                    <span style={{ width: 20, fontSize: '0.75rem', color: 'var(--admin-text-muted)', fontWeight: 700, textAlign: 'right' }}>{rowKey}</span>
-                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
-                      {rowSeats.map(seat => {
-                        const isBooked = seat.status === 'BOOKED' || seat.bookingCount > 0;
-                        const isMaint = seat.status === 'MAINTENANCE' || seat.isActive === false;
-                        const isSelected = selectedSeats.has(seat.id);
-                        const sType = seat.seatType || 'NORMAL';
-
-                        let bg = TYPE_BG[sType] || TYPE_BG.NORMAL;
-                        let borderColor = TYPE_COLOR[sType] || '#4b5563';
-                        if (isMaint) { bg = 'rgba(245,158,11,0.25)'; borderColor = '#f59e0b'; }
-                        if (isBooked) { bg = 'rgba(239,68,68,0.25)'; borderColor = '#ef4444'; }
-                        if (isSelected) { bg = 'rgba(59,130,246,0.35)'; borderColor = '#60a5fa'; }
-
-                        return (
-                          <button
-                            key={seat.id}
-                            title={`${seat.label} — ${sType} — ${isMaint ? 'Bảo trì (Tạm ngưng bán)' : (STATUS_VI[seat.status] || seat.status)}${isBooked ? ' (Đã có vé đặt - Không thể gỡ bỏ)' : ''}`}
-                            onClick={() => toggleSeat(seat.id)}
-                            style={{
-                              width: 38, height: 32, fontSize: '0.62rem', fontWeight: 700,
-                              borderRadius: 5, border: `1.5px solid ${borderColor}`,
-                              background: bg, color: '#fff',
-                              cursor: isBooked ? 'not-allowed' : 'pointer',
-                              opacity: isBooked ? 0.7 : 1,
-                              transition: 'all 0.15s',
-                              outline: isSelected ? '2px solid #93c5fd' : 'none',
-                              outlineOffset: 1,
-                              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1
-                            }}
-                          >
-                            <span>{seat.label}</span>
-                            {isMaint && <span style={{ fontSize: '0.52rem', lineHeight: 1 }}>🔧</span>}
-                            {isBooked && <span style={{ fontSize: '0.52rem', lineHeight: 1 }}>🔒</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <span style={{ width: 20, fontSize: '0.75rem', color: 'var(--admin-text-muted)', fontWeight: 700 }}>{rowKey}</span>
-                  </div>
+                  <button key={name} type="button"
+                    className={`seatmap-legend-item ${filter === name ? 'active' : ''}`}
+                    onClick={() => setFilter(f => (f === name ? 'ALL' : name))}
+                    title="Bấm để làm nổi bật loại ghế này">
+                    <span className="seatmap-swatch" style={{ border: `1.5px solid ${sw.border}`, background: sw.bg }} />
+                    {typeLabel(name)}
+                    <span className="count">{stats.byType[name] || 0}</span>
+                  </button>
                 );
               })}
-            </>
-          )}
-        </div>
+              <button type="button" className={`seatmap-legend-item ${filter === 'MAINTENANCE' ? 'active' : ''}`}
+                onClick={() => setFilter(f => (f === 'MAINTENANCE' ? 'ALL' : 'MAINTENANCE'))}>
+                <span className="seatmap-swatch" style={{ border: '1.5px dashed #f59e0b', color: '#fbbf24' }}><Wrench size={10} /></span>
+                Bảo trì / tạm ngừng bán
+                <span className="count">{stats.maintenance}</span>
+              </button>
+              <button type="button" className={`seatmap-legend-item ${filter === 'BOOKED' ? 'active' : ''}`}
+                onClick={() => setFilter(f => (f === 'BOOKED' ? 'ALL' : 'BOOKED'))}>
+                <span className="seatmap-swatch" style={{ border: '1.5px solid #ef4444', color: '#f87171' }}><Lock size={10} /></span>
+                Đã có vé (không sửa được)
+                <span className="count">{stats.booked}</span>
+              </button>
+            </section>
 
-        {/* Footer */}
-        <div className="modal-admin-footer">
-          <div style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
-            Tổng: {seats.length} ghế
-            {seats.filter(s=>s.seatType==='VIP').length > 0 && ` · ${seats.filter(s=>s.seatType==='VIP').length} VIP`}
-            {seats.filter(s=>s.seatType==='SWEETBOX').length > 0 && ` · ${seats.filter(s=>s.seatType==='SWEETBOX').length} Sweetbox`}
-            {seats.filter(s=>s.status==='BOOKED'||s.bookingCount>0).length > 0 &&
-              <span style={{ color: '#f87171' }}> · {seats.filter(s=>s.status==='BOOKED'||s.bookingCount>0).length} đã đặt vé</span>}
+            <section className="seatmap-section">
+              <div className="seatmap-section-title">
+                Thao tác hàng loạt
+                <span className="seatmap-selected-count">{selected.size} đang chọn</span>
+              </div>
+              <div className="seatmap-hint">Bấm hoặc kéo chuột qua các ghế; bấm nhãn hàng để chọn cả hàng.</div>
+              <div className="seatmap-btn-row">
+                <button className="seatmap-btn" onClick={selectAllVisible} disabled={saving || !seats.length}>Chọn tất cả</button>
+                <button className="seatmap-btn" onClick={() => setSelected(new Set())} disabled={nothingSelected}>Bỏ chọn</button>
+              </div>
+              <div className="seatmap-field">
+                <label htmlFor="seatmap-target-type">Đổi sang loại ghế</label>
+                <select id="seatmap-target-type" value={targetType} onChange={e => setTargetType(e.target.value)}>
+                  {seatTypes.map(t => (
+                    <option key={t.name} value={t.name}>
+                      {typeLabel(t.name)}{t.surcharge ? ` (+${formatVnd(t.surcharge)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button className="seatmap-btn primary block" onClick={handleChangeType} disabled={nothingSelected}>
+                <Check size={14} /> Áp dụng cho ghế đang chọn
+              </button>
+              <div className="seatmap-btn-row">
+                <button className="seatmap-btn warn" onClick={handleSetMaintenance} disabled={nothingSelected}
+                  title="Giữ ô ghế trên sơ đồ nhưng tạm ngừng bán vé">
+                  <Wrench size={13} /> Bảo trì
+                </button>
+                <button className="seatmap-btn ok" onClick={handleSetActive} disabled={nothingSelected}
+                  title="Mở bán lại ghế đang bảo trì">
+                  <Power size={13} /> Mở bán lại
+                </button>
+              </div>
+              <button className="seatmap-btn danger block" onClick={handleDelete} disabled={nothingSelected}
+                title="Gỡ hẳn ghế khỏi sơ đồ (tạo lối đi)">
+                <Trash2 size={13} /> Gỡ ghế khỏi sơ đồ
+              </button>
+            </section>
+
+            <section className="seatmap-section">
+              <div className="seatmap-section-title">Thêm ghế theo vùng</div>
+              <div className="seatmap-field">
+                <label>Hàng</label>
+                <div className="seatmap-range">
+                  <input aria-label="Hàng từ" maxLength={1} value={region.rowFrom}
+                    onChange={e => setRegionField('rowFrom', e.target.value.toUpperCase())} />
+                  <span>đến</span>
+                  <input aria-label="Hàng đến" maxLength={1} value={region.rowTo}
+                    onChange={e => setRegionField('rowTo', e.target.value.toUpperCase())} />
+                </div>
+              </div>
+              <div className="seatmap-field">
+                <label>Số ghế</label>
+                <div className="seatmap-range">
+                  <input aria-label="Số ghế từ" type="number" min={1} max={99} value={region.colFrom}
+                    onChange={e => setRegionField('colFrom', e.target.value)} />
+                  <span>đến</span>
+                  <input aria-label="Số ghế đến" type="number" min={1} max={99} value={region.colTo}
+                    onChange={e => setRegionField('colTo', e.target.value)} />
+                </div>
+              </div>
+              <div className="seatmap-field">
+                <label htmlFor="seatmap-region-type">Loại ghế</label>
+                <select id="seatmap-region-type" value={region.seatType} onChange={e => setRegionField('seatType', e.target.value)}>
+                  {seatTypes.map(t => <option key={t.name} value={t.name}>{typeLabel(t.name)}</option>)}
+                </select>
+              </div>
+              <div className="seatmap-hint" style={{ color: regionPlan.error ? '#f87171' : undefined }}>
+                {regionPlan.error
+                  || (regionPlan.toCreate.length
+                    ? `Sẽ tạo ${regionPlan.toCreate.length} ghế${regionPlan.skipped ? `, bỏ qua ${regionPlan.skipped} ghế đã có` : ''}.`
+                    : 'Tất cả ghế trong vùng này đã có.')}
+              </div>
+              <button className="seatmap-btn block" style={{ borderStyle: 'dashed' }} onClick={handleAddRegion}
+                disabled={saving || !!regionPlan.error || !regionPlan.toCreate?.length}>
+                <Plus size={14} /> Thêm vùng ghế
+              </button>
+            </section>
+
+            <div className="seatmap-btn-row" style={{ marginTop: 'auto' }}>
+              <button className="seatmap-btn" onClick={() => exportSeatsToExcel(seats, room?.name)} disabled={!seats.length}>
+                <Download size={14} /> Xuất Excel
+              </button>
+              <button className="seatmap-btn" onClick={loadSeats} disabled={loading || saving}>
+                <RefreshCw size={14} className={loading ? 'spin' : ''} /> Tải lại
+              </button>
+            </div>
+          </aside>
+
+          {/* ── Sơ đồ ── */}
+          <div className="seatmap-stage">
+            {notice && (
+              <div className={`seatmap-notice ${notice.type}`} role="status">
+                {notice.type === 'success' ? <CheckCircle size={15} /> : <AlertCircle size={15} />}
+                {notice.message}
+              </div>
+            )}
+
+            {loading && !seats.length ? (
+              <div className="seatmap-empty">Đang tải sơ đồ ghế...</div>
+            ) : !seats.length ? (
+              <div className="seatmap-empty">
+                Phòng chưa có ghế.<br />Dùng "Thêm ghế theo vùng" ở bên trái để tạo sơ đồ.
+              </div>
+            ) : (
+              <div className="seatmap-inner">
+                <div className="seatmap-screen">MÀN HÌNH</div>
+                <div className="seatmap-grid"
+                  style={{ gridTemplateColumns: `30px repeat(${layout.maxCol}, 42px) 30px` }}>
+                  {layout.rowLabels.map((rowLabel, ri) => (
+                    <React.Fragment key={rowLabel}>
+                      <button type="button" className="seatmap-rowlabel" style={{ gridColumn: 1, gridRow: ri + 1 }}
+                        onClick={() => toggleRow(rowLabel)} title={`Chọn cả hàng ${rowLabel}`}>
+                        {rowLabel}
+                      </button>
+                      <button type="button" className="seatmap-rowlabel" style={{ gridColumn: layout.maxCol + 2, gridRow: ri + 1 }}
+                        onClick={() => toggleRow(rowLabel)} title={`Chọn cả hàng ${rowLabel}`}>
+                        {rowLabel}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                  {seats.map(seat => {
+                    const booked = isBooked(seat);
+                    const maint = isMaintenance(seat);
+                    const on = selected.has(seat.id);
+                    const sType = seat.seatType || 'NORMAL';
+                    const classes = ['seat', `type-${typeClass(sType)}`];
+                    if (maint) classes.push('maintenance');
+                    if (booked) classes.push('booked');
+                    if (on) classes.push('selected');
+                    if (!matchesFilter(seat, filter)) classes.push('dimmed');
+                    return (
+                      <button
+                        key={seat.id}
+                        type="button"
+                        className={classes.join(' ')}
+                        style={{
+                          gridColumn: (Number(seat.columnNumber) || 1) + 1,
+                          gridRow: layout.rowLabels.indexOf(seat.rowLabel || 'A') + 1,
+                        }}
+                        aria-pressed={on}
+                        title={`${seat.label} · ${typeLabel(sType)}${maint ? ' · Bảo trì' : ''}${booked ? ' · Đã có vé, không sửa được' : ''}`}
+                        onMouseDown={(e) => onSeatMouseDown(seat, e)}
+                        onMouseEnter={() => onSeatMouseEnter(seat)}
+                        onClick={(e) => onSeatClick(seat, e)}
+                      >
+                        {seat.label}
+                        {maint && <Wrench size={9} />}
+                        {booked && <span className="seat-badge" style={{ background: '#dc2626' }}><Lock size={8} /></span>}
+                        {on && <span className="seat-badge" style={{ background: '#2563eb' }}><Check size={9} /></span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="seatmap-footer-summary">
+                  <span>Tổng <strong>{seats.length}</strong> ghế</span>
+                  {Object.entries(stats.byType).map(([t, n]) => (
+                    <span key={t}>{typeLabel(t)}: <strong>{n}</strong></span>
+                  ))}
+                  {stats.maintenance > 0 && <span>Bảo trì: <strong>{stats.maintenance}</strong></span>}
+                  {stats.booked > 0 && <span style={{ color: '#f87171' }}>Đã có vé: <strong>{stats.booked}</strong></span>}
+                </div>
+              </div>
+            )}
           </div>
-          <button className="btn-admin-secondary" onClick={onClose}>Đóng</button>
         </div>
-
-        {/* Add Seats Modal */}
-        {showAddModal && (
-          <AddSeatsModal onClose={() => setShowAddModal(false)} onAdd={handleAddSeats} />
-        )}
       </div>
     </div>
   );

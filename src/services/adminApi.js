@@ -869,11 +869,15 @@ export const AdminApi = {
           };
         });
       }
+      // Phòng chưa có ghế: trả rỗng để màn hình báo "chưa có ghế" thay vì dựng sơ đồ giả
+      if (!ADMIN_MOCK_ENABLED) return [];
     } catch (err) {
       console.warn(`[getRoomSeats] Fetch failed for room ${roomId}:`, err.message);
+      // Lỗi thật thì báo lỗi; trước đây trả sơ đồ giả 8x12 khiến admin thao tác trên ghế không tồn tại
+      if (!ADMIN_MOCK_ENABLED) throw err;
     }
 
-    // Default fallback: generate 8 rows (A-H), 12 columns (1-12) if empty or API not yet seeded
+    // Chỉ dùng khi bật VITE_ENABLE_MOCK_FALLBACK: sơ đồ mẫu 8 hàng (A-H) x 12 ghế
     const fallbackSeats = [];
     const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
     rows.forEach(r => {
