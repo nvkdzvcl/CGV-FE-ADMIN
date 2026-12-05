@@ -1110,13 +1110,22 @@ export const AdminApi = {
       const res = await AdminApi.adminCheckIn(cleanId);
       return {
         valid: true,
+        // Chỉ hiện dữ liệu backend trả về; không điền giá trị giả khi thiếu
         booking: {
           id: res.bookingId || res.id || cleanId,
-          movieTitle: res.movieTitle || 'Phim chiếu rạp CGV',
-          cinemaName: res.cinemaName || 'CGV Cinema',
-          roomName: res.roomName || 'Phòng chiếu',
-          seats: res.seatLabels || (res.seats ? res.seats.map(s => s.label || s.seatNumber || s) : ['Vé vào cửa']),
-          userEmail: res.guestEmail || res.userId || 'khach@cgv.vn'
+          movieTitle: res.movieTitle || '',
+          posterUrl: res.posterUrl || '',
+          cinemaName: res.cinemaName || '',
+          cinemaAddress: res.cinemaAddress || '',
+          roomName: res.roomName || '',
+          showtimeStart: res.showtimeStart || null,
+          seats: res.seatLabels || (res.seats ? res.seats.map(s => s.label || s.seatNumber || s) : []),
+          customerName: res.guestName || '',
+          customerPhone: res.guestPhone || '',
+          customerEmail: res.guestEmail || '',
+          amount: res.finalAmount ?? null,
+          checkedInAt: res.checkedInAt || null,
+          checkedInBy: res.checkedInBy || '',
         },
         message: 'Soát vé QR thành công! Vé đã chuyển sang trạng thái ĐÃ SỬ DỤNG.'
       };

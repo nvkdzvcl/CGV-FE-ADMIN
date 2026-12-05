@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X, QrCode, CheckCircle2, AlertTriangle, AlertCircle, Camera,
-  Keyboard, RefreshCw, Upload, Video, Image as ImageIcon,
-  Volume2, VolumeX, History, Sparkles, Check, Clock
+  Keyboard, RefreshCw, Upload, Image as ImageIcon,
+  Volume2, VolumeX, History, Check, Clock
 } from 'lucide-react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { AdminApi } from '../services/adminApi';
+import { AdminApi, formatVnDateTime } from '../services/adminApi';
+import '../styles/admin-qr.css';
 
 // Synthesize pleasant sound effects using Web Audio API (No external sound files required)
 function playScanSound(type = 'success', enabled = true) {
@@ -75,7 +76,7 @@ export default function QrScannerModal({ onClose, onSuccessCheckIn, onErrorCheck
   const [autoScanNext, setAutoScanNext] = useState(true);
   const [countdown, setCountdown] = useState(0);
   const [scanHistory, setScanHistory] = useState([]);
-  const [showHistory, setShowHistory] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const scannerRef = useRef(null);
   const isScanningRef = useRef(false);
@@ -292,7 +293,8 @@ export default function QrScannerModal({ onClose, onSuccessCheckIn, onErrorCheck
   // Keyboard shortcut listener: Space/Enter to scan next, Esc to close
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === ' ' && verifyResult) {
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
+      if (e.key === ' ' && verifyResult && !typing) {
         e.preventDefault();
         handleReset();
       } else if (e.key === 'Escape') {
@@ -311,8 +313,7 @@ export default function QrScannerModal({ onClose, onSuccessCheckIn, onErrorCheck
   };
 
   // Scan from uploaded file / photo
-  const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
+  const scanImageFile = async (file) => {
     if (!file) return;
 
     setFileScanning(true);
@@ -357,6 +358,8 @@ export default function QrScannerModal({ onClose, onSuccessCheckIn, onErrorCheck
     }
   };
 
+  const handleFileUpload = (e) => scanImageFile(e.target.files?.[0]);
+
   const handleManualSubmit = async (e) => {
     e.preventDefault();
     if (!ticketCode.trim()) return;
@@ -382,657 +385,257 @@ export default function QrScannerModal({ onClose, onSuccessCheckIn, onErrorCheck
     }
   };
 
+  const booking = verifyResult?.valid ? verifyResult.booking : null;
+  const seatList = booking ? (Array.isArray(booking.seats) ? booking.seats : [booking.seats]).filter(Boolean) : [];
+  const closeGate = () => { stopScanner(); onClose(); };
+
+  const switchMode = (next) => {
+    if (next === mode) return;
+    if (next === 'camera') {
+      startScanner(selectedDeviceId);
+    } else {
+      stopScanner();
+      setMode(next);
+    }
+  };
+
   return (
-    <div className="modal-admin-overlay" onClick={onClose} style={{ padding: 16 }}>
-      <div
-        className="modal-admin-window"
-        onClick={e => e.stopPropagation()}
-        style={{
-          maxWidth: 600,
-          width: '96vw',
-          borderRadius: 16,
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255,255,255,0.08)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column'
-        }}
-      >
+    <div className="modal-admin-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closeGate(); }} style={{ padding: 16 }}>
+      <div className="modal-admin-window qr-window" role="dialog" aria-modal="true" aria-labelledby="qr-gate-title">
         {/* Header */}
-        <div className="modal-admin-header" style={{ padding: '14px 20px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div className="modal-admin-header" style={{ padding: '14px 20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ padding: 6, borderRadius: 8, background: 'rgba(225, 29, 72, 0.15)', border: '1px solid rgba(225, 29, 72, 0.3)', display: 'flex' }}>
               <QrCode size={18} color="#f43f5e" />
             </span>
             <div>
-              <h3 style={{ fontSize: '1.02rem', color: '#fff', margin: 0, fontWeight: 700 }}>
-                Cổng Soát Vé Quầy & Quét QR Code
-              </h3>
+              <h3 id="qr-gate-title" style={{ fontSize: '1.05rem', color: '#fff', margin: 0, fontWeight: 800 }}>Cổng soát vé QR</h3>
               <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--admin-text-muted)' }}>
-                Tự động kiểm tra trạng thái vé và phát thông báo âm thanh tức thì
+                Quét mã trên vé điện tử; vé hợp lệ được chuyển sang trạng thái Đã sử dụng
               </p>
             </div>
           </div>
-
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Audio Toggle Button */}
-            <button
-              type="button"
-              onClick={() => setSoundEnabled(prev => !prev)}
-              className="btn-admin-secondary"
-              title={soundEnabled ? 'Đang bật âm báo khi quét (Bấm để tắt)' : 'Đang tắt âm báo (Bấm để bật)'}
-              style={{ padding: '6px 10px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: 5, color: soundEnabled ? '#34d399' : '#94a3b8' }}
-            >
+            <button type="button" onClick={() => setSoundEnabled(prev => !prev)} className="btn-admin-secondary"
+              title={soundEnabled ? 'Đang bật âm báo (bấm để tắt)' : 'Đang tắt âm báo (bấm để bật)'}
+              style={{ padding: '6px 10px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: 5, color: soundEnabled ? '#34d399' : '#94a3b8' }}>
               {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-              <span className="hide-mobile">{soundEnabled ? 'Bật chuông' : 'Tắt chuông'}</span>
+              {soundEnabled ? 'Âm báo bật' : 'Âm báo tắt'}
             </button>
-
-            {/* Close Button */}
-            <button
-              onClick={() => { stopScanner(); onClose(); }}
-              style={{ color: 'var(--admin-text-muted)', background: 'transparent', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 6 }}
-            >
+            <button type="button" onClick={closeGate} aria-label="Đóng"
+              style={{ color: 'var(--admin-text-muted)', background: 'transparent', border: 'none', cursor: 'pointer', padding: 4 }}>
               <X size={20} />
             </button>
           </div>
         </div>
 
-        <div className="modal-admin-body" style={{ padding: 18, overflowY: 'auto', maxHeight: 'calc(90vh - 120px)' }}>
-
-          {/* Mode Switcher & Tools */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className={mode === 'camera' && !showHistory ? 'btn-admin-primary' : 'btn-admin-secondary'}
-                style={{
-                  fontSize: '0.8rem',
-                  padding: '7px 12px',
-                  background: mode === 'camera' && !showHistory ? 'linear-gradient(135deg, #e11d48, #be123c)' : undefined,
-                  display: 'flex', alignItems: 'center', gap: 6
-                }}
-                onClick={() => {
-                  setShowHistory(false);
-                  if (mode !== 'camera') {
-                    startScanner(selectedDeviceId);
-                  }
-                }}
-              >
-                <Camera size={14} /> Camera Quét
+        <div className="qr-body">
+          {/* ── Cột trái: quét ── */}
+          <div className="qr-col">
+            <div className="qr-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={mode === 'camera'} className={`qr-tab ${mode === 'camera' ? 'active' : ''}`} onClick={() => switchMode('camera')}>
+                <Camera size={14} /> Camera quét
               </button>
-              <button
-                type="button"
-                className={mode === 'upload' && !showHistory ? 'btn-admin-primary' : 'btn-admin-secondary'}
-                style={{
-                  fontSize: '0.8rem',
-                  padding: '7px 12px',
-                  background: mode === 'upload' && !showHistory ? 'linear-gradient(135deg, #e11d48, #be123c)' : undefined,
-                  display: 'flex', alignItems: 'center', gap: 6
-                }}
-                onClick={() => {
-                  setShowHistory(false);
-                  stopScanner();
-                  setMode('upload');
-                }}
-              >
-                <Upload size={14} /> Tải Ảnh Vé
+              <button type="button" role="tab" aria-selected={mode === 'upload'} className={`qr-tab ${mode === 'upload' ? 'active' : ''}`} onClick={() => switchMode('upload')}>
+                <Upload size={14} /> Tải ảnh vé
               </button>
-              <button
-                type="button"
-                className={mode === 'manual' && !showHistory ? 'btn-admin-primary' : 'btn-admin-secondary'}
-                style={{
-                  fontSize: '0.8rem',
-                  padding: '7px 12px',
-                  background: mode === 'manual' && !showHistory ? 'linear-gradient(135deg, #e11d48, #be123c)' : undefined,
-                  display: 'flex', alignItems: 'center', gap: 6
-                }}
-                onClick={() => {
-                  setShowHistory(false);
-                  stopScanner();
-                  setMode('manual');
-                }}
-              >
-                <Keyboard size={14} /> Nhập Mã Tay
-              </button>
+              {mode === 'camera' && devices.length > 1 && (
+                <select value={selectedDeviceId} onChange={handleDeviceChange} aria-label="Chọn camera"
+                  style={{ marginLeft: 'auto', background: 'var(--admin-bg-input)', border: '1px solid var(--admin-border)', color: '#fff', fontSize: '0.78rem', borderRadius: 8, padding: '6px 8px', maxWidth: 200 }}>
+                  {devices.map((d, idx) => <option key={d.id || idx} value={d.id}>{d.label || `Camera ${idx + 1}`}</option>)}
+                </select>
+              )}
             </div>
 
-            {/* History Toggle */}
-            <button
-              type="button"
-              className={showHistory ? 'btn-admin-primary' : 'btn-admin-secondary'}
-              style={{
-                fontSize: '0.78rem',
-                padding: '6px 10px',
-                background: showHistory ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : undefined,
-                display: 'flex', alignItems: 'center', gap: 6
-              }}
-              onClick={() => setShowHistory(prev => !prev)}
-              title="Xem lịch sử quét vé trong phiên này"
-            >
-              <History size={14} /> Lịch sử ({scanHistory.length})
-            </button>
+            {cameraError && (
+              <div role="alert" style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444', color: '#f87171', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                <span>{cameraError}</span>
+              </div>
+            )}
+
+            {/* Khung camera luôn được giữ trong DOM khi ở chế độ camera để html5-qrcode gắn vào */}
+            <div className="qr-viewfinder" style={{ display: mode === 'camera' ? 'block' : 'none' }}>
+              <div id="cgv-qr-reader" />
+              {!cameraLoading && !verifyResult && !cameraError && (
+                <>
+                  <span className="qr-live">LIVE</span>
+                  <div className="qr-frame" />
+                  <div className="scanner-laser-line" />
+                </>
+              )}
+              {cameraLoading && (
+                <div className="qr-overlay">
+                  <RefreshCw size={26} className="spin" color="#f43f5e" />
+                  Đang khởi động camera...
+                </div>
+              )}
+              {verifyResult && !cameraLoading && (
+                <div className="qr-overlay">
+                  {verifyResult.valid ? <CheckCircle2 size={34} color="#10b981" /> : <AlertTriangle size={34} color="#ef4444" />}
+                  <span>Đã quét xong. Nhấn <strong style={{ color: '#fff' }}>Space</strong> hoặc nút “Quét vé tiếp theo”.</span>
+                </div>
+              )}
+            </div>
+
+            {mode === 'upload' && (
+              <>
+                <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleFileUpload} />
+                <button type="button" className={`qr-dropzone ${dragOver ? 'dragging' : ''}`} disabled={fileScanning}
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => { e.preventDefault(); setDragOver(false); scanImageFile(e.dataTransfer.files?.[0]); }}>
+                  {fileScanning ? <RefreshCw size={28} className="spin" color="#f43f5e" /> : <ImageIcon size={28} color="#f43f5e" />}
+                  <strong>{fileScanning ? 'Đang đọc mã trong ảnh...' : 'Bấm để chọn hoặc thả ảnh vé vào đây'}</strong>
+                  <span>Ảnh chụp màn hình vé điện tử, JPG / PNG</span>
+                </button>
+              </>
+            )}
+
+            <form onSubmit={handleManualSubmit} className="qr-manual">
+              <input type="text" required aria-label="Mã vé"
+                placeholder="Hoặc nhập / dán mã vé (mã đơn trên vé)..."
+                value={ticketCode} onChange={e => setTicketCode(e.target.value)} />
+              <button type="submit" disabled={isVerifying} className="btn-admin-primary" style={{ padding: '9px 18px', fontSize: '0.86rem' }}>
+                <Keyboard size={15} /> {isVerifying ? 'Đang kiểm tra...' : 'Kiểm tra'}
+              </button>
+            </form>
+
+            <div className="qr-options">
+              <span>Hướng mã QR vào giữa khung; có thể quét cả mã vạch trên vé in.</span>
+              <label style={{ color: autoScanNext ? '#34d399' : undefined }}>
+                <input type="checkbox" checked={autoScanNext} onChange={e => setAutoScanNext(e.target.checked)} />
+                Tự quét vé tiếp sau 2 giây
+              </label>
+            </div>
           </div>
 
-          {/* History View */}
-          {showHistory ? (
-            <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 14, marginBottom: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <span style={{ fontSize: '0.86rem', fontWeight: 600, color: '#fff' }}>📋 Lịch sử soát vé trong ca trực:</span>
-                <button
-                  type="button"
-                  onClick={() => setShowHistory(false)}
-                  style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '0.78rem', cursor: 'pointer' }}
-                >
-                  ← Quay lại camera
-                </button>
-              </div>
-
-              {scanHistory.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '24px 10px', color: '#94a3b8', fontSize: '0.82rem' }}>
-                  Chưa có lượt quét nào trong phiên làm việc này.
+          {/* ── Cột phải: kết quả + lịch sử ── */}
+          <div className="qr-col">
+            {isVerifying ? (
+              <div className="qr-result idle" aria-live="polite">
+                <div className="qr-result-head"><RefreshCw size={18} className="spin" /> Đang kiểm tra vé...</div>
+                <div className="qr-result-body" style={{ fontSize: '0.84rem', color: 'var(--admin-text-muted)' }}>
+                  Đang đối soát với hệ thống đặt vé.
                 </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
-                  {scanHistory.map(item => (
-                    <div
-                      key={item.id}
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: 8,
-                        background: item.valid ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                        border: `1px solid ${item.valid ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        {item.valid ? <CheckCircle2 size={16} color="#10b981" /> : <AlertTriangle size={16} color="#ef4444" />}
-                        <div>
-                          <div style={{ fontSize: '0.82rem', fontWeight: 600, color: item.valid ? '#34d399' : '#f87171' }}>
-                            {item.valid ? `Đơn #${item.code}` : `Lỗi: ${item.message}`}
-                          </div>
-                          {item.movieTitle && (
-                            <div style={{ fontSize: '0.74rem', color: '#cbd5e1' }}>
-                              {item.movieTitle} {item.seats ? `— Ghế: ${Array.isArray(item.seats) ? item.seats.join(', ') : item.seats}` : ''}
-                            </div>
-                          )}
-                        </div>
+              </div>
+            ) : !verifyResult ? (
+              <div className="qr-result idle" aria-live="polite">
+                <div className="qr-result-head"><QrCode size={18} /> Sẵn sàng soát vé</div>
+                <div className="qr-result-body" style={{ fontSize: '0.84rem', color: 'var(--admin-text-muted)', lineHeight: 1.6 }}>
+                  Kết quả sẽ hiện ở đây ngay khi quét được mã: phim, suất chiếu, ghế và thông tin khách.
+                </div>
+              </div>
+            ) : verifyResult.valid ? (
+              <div className="qr-result ok" aria-live="assertive">
+                <div className="qr-result-head"><CheckCircle2 size={22} /> HỢP LỆ — ĐÃ SOÁT VÉ</div>
+                <div className="qr-result-body">
+                  {booking && (
+                    <div className="qr-ticket">
+                      {booking.posterUrl
+                        ? <img className="qr-poster" src={booking.posterUrl} alt="" />
+                        : <div className="qr-poster"><QrCode size={22} /></div>}
+                      <div>
+                        <div className="qr-movie">{booking.movieTitle || 'Không rõ tên phim'}</div>
+                        <dl className="qr-rows">
+                          <dt>Suất chiếu</dt><dd>{booking.showtimeStart ? formatVnDateTime(booking.showtimeStart) : '—'}</dd>
+                          <dt>Rạp / phòng</dt><dd>{[booking.cinemaName, booking.roomName].filter(Boolean).join(' — ') || '—'}</dd>
+                          <dt>Khách hàng</dt>
+                          <dd>
+                            {booking.customerName || '—'}
+                            {(booking.customerPhone || booking.customerEmail) && (
+                              <div style={{ fontSize: '0.76rem', color: 'var(--admin-text-muted)' }}>
+                                {[booking.customerPhone, booking.customerEmail].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </dd>
+                          {booking.amount != null && (<><dt>Tổng tiền</dt><dd>{Number(booking.amount).toLocaleString('vi-VN')}đ</dd></>)}
+                          <dt>Mã vé</dt><dd className="mono">{booking.id}</dd>
+                          {booking.checkedInBy && (<><dt>Người soát</dt><dd>{booking.checkedInBy}</dd></>)}
+                        </dl>
                       </div>
-                      <span style={{ fontSize: '0.72rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>
-                        {item.time}
+                    </div>
+                  )}
+                  {seatList.length > 0 && (
+                    <div className="qr-seats">
+                      <span className="label">GHẾ</span>
+                      {seatList.map(seat => <span key={seat} className="qr-seat">{seat}</span>)}
+                    </div>
+                  )}
+                  {autoScanNext && countdown > 0 && (
+                    <div className="qr-progress"><div key={verifyResult.booking?.id} style={{ animationDuration: '2s' }} /></div>
+                  )}
+                  <div className="qr-result-actions">
+                    {autoScanNext && countdown > 0 ? (
+                      <span style={{ color: '#34d399', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Clock size={14} /> Tự quét tiếp sau {countdown}s
+                        <button type="button" onClick={cancelCountdown} style={{ background: 'none', border: 'none', color: '#94a3b8', textDecoration: 'underline', cursor: 'pointer', fontSize: '0.76rem' }}>
+                          Giữ kết quả
+                        </button>
                       </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              {/* Camera Device Selector (if multiple cameras detected) */}
-              {mode === 'camera' && devices.length > 1 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '6px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)' }}>
-                  <Video size={14} color="#94a3b8" />
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>Đổi camera:</span>
-                  <select
-                    value={selectedDeviceId}
-                    onChange={handleDeviceChange}
-                    style={{
-                      flex: 1,
-                      background: 'transparent',
-                      border: 'none',
-                      color: '#fff',
-                      fontSize: '0.78rem',
-                      outline: 'none',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {devices.map((d, idx) => (
-                      <option key={d.id || idx} value={d.id} style={{ background: '#1e293b', color: '#fff' }}>
-                        {d.label || `Camera ${idx + 1}`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* Camera Error Notice */}
-              {cameraError && (
-                <div style={{
-                  padding: '10px 14px', borderRadius: 8, marginBottom: 12,
-                  background: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444',
-                  color: '#f87171', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 8
-                }}>
-                  <AlertCircle size={16} />
-                  <span>{cameraError}</span>
-                </div>
-              )}
-
-              {/* Camera Viewfinder */}
-              <div style={{ display: mode === 'camera' && !verifyResult ? 'block' : 'none', marginBottom: 14 }}>
-                <div style={{
-                  position: 'relative',
-                  borderRadius: 12,
-                  overflow: 'hidden',
-                  border: '2px solid rgba(225, 29, 72, 0.6)',
-                  background: '#070b13',
-                  minHeight: 260
-                }}>
-                  {cameraLoading && (
-                    <div style={{ position: 'absolute', inset: 0, zIndex: 10, background: '#070b13', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#94a3b8', fontSize: '0.82rem' }}>
-                      <RefreshCw size={26} className="spin" color="#f43f5e" />
-                      <span>Đang khởi động camera quét mã...</span>
-                    </div>
-                  )}
-
-                  {/* Html5Qrcode target element */}
-                  <div id="cgv-qr-reader" style={{ width: '100%' }} />
-
-                  {/* Scanning Laser Animation Line */}
-                  {!cameraLoading && (
-                    <div className="scanner-laser-line" />
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: '0.74rem', color: '#94a3b8' }}>
-                  <span>💡 Hướng mã QR trên vé hoặc điện thoại khách vào giữa khung ngắm</span>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', color: autoScanNext ? '#34d399' : '#94a3b8' }}>
-                    <input
-                      type="checkbox"
-                      checked={autoScanNext}
-                      onChange={e => setAutoScanNext(e.target.checked)}
-                      style={{ cursor: 'pointer' }}
-                    />
-                    Tự quét tiếp (2s)
-                  </label>
+                    ) : <span>Nhấn Space để quét vé tiếp</span>}
+                    <button type="button" className="btn-admin-primary" onClick={handleReset}
+                      style={{ background: 'linear-gradient(135deg, #10b981, #059669)', padding: '8px 16px', fontSize: '0.84rem' }}>
+                      <Check size={16} /> Quét vé tiếp theo
+                    </button>
+                  </div>
                 </div>
               </div>
-
-              {/* Upload Photo Mode */}
-              {mode === 'upload' && !verifyResult && (
-                <div style={{
-                  background: '#070b13',
-                  border: '2px dashed rgba(225, 29, 72, 0.4)',
-                  borderRadius: 12,
-                  padding: '30px 20px',
-                  textAlign: 'center',
-                  marginBottom: 14,
-                  cursor: 'pointer'
-                }}
-                onClick={() => fileInputRef.current?.click()}
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={handleFileUpload}
-                  />
-                  <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'rgba(225, 29, 72, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px', color: '#f43f5e' }}>
-                    <ImageIcon size={24} />
-                  </div>
-                  <div style={{ color: '#fff', fontSize: '0.92rem', fontWeight: 600 }}>
-                    {fileScanning ? 'Đang phân tích hình ảnh vé...' : 'Chọn hoặc thả ảnh vé chứa mã QR / Barcode'}
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--admin-text-muted)', marginTop: 4 }}>
-                    Hỗ trợ ảnh chụp màn hình vé, ảnh PDF, vé điện tử JPG / PNG
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-admin-secondary"
-                    style={{ marginTop: 14, fontSize: '0.8rem', padding: '6px 16px' }}
-                    disabled={fileScanning}
-                  >
-                    {fileScanning ? 'Đang quét...' : 'Chọn file ảnh'}
-                  </button>
-                </div>
-              )}
-
-              {/* Manual Input Placeholder */}
-              {mode === 'manual' && !verifyResult && (
-                <div style={{
-                  background: '#070b13',
-                  border: '2px dashed rgba(225, 29, 72, 0.4)',
-                  borderRadius: 12,
-                  padding: '24px 20px',
-                  textAlign: 'center',
-                  marginBottom: 14
-                }}>
-                  <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'rgba(225, 29, 72, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px', color: '#f43f5e' }}>
-                    <QrCode size={22} />
-                  </div>
-                  <div style={{ color: '#fff', fontSize: '0.92rem', fontWeight: 600 }}>
-                    Nhập mã vé hoặc mã đặt chỗ bên dưới
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--admin-text-muted)', marginTop: 4 }}>
-                    Hệ thống sẽ đối soát và tự động đổi trạng thái vé sang ĐÃ SỬ DỤNG
+            ) : (
+              <div className="qr-result fail" aria-live="assertive">
+                <div className="qr-result-head"><AlertTriangle size={22} /> KHÔNG HỢP LỆ</div>
+                <div className="qr-result-body">
+                  <div style={{ fontSize: '0.95rem', color: '#fecaca', fontWeight: 600, lineHeight: 1.45 }}>{verifyResult.message}</div>
+                  {verifyResult.code && <span className="qr-code-chip">Mã đã quét: {verifyResult.code}</span>}
+                  <div className="qr-result-actions">
+                    <span>Kiểm tra lại vé của khách hoặc quét mã khác.</span>
+                    <button type="button" className="btn-admin-primary" onClick={handleReset}
+                      style={{ background: 'linear-gradient(135deg, #ef4444, #dc2626)', padding: '8px 16px', fontSize: '0.84rem' }}>
+                      <RefreshCw size={15} /> Quét lại
+                    </button>
                   </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* Code Input Form */}
-              <form onSubmit={handleManualSubmit} style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-                <input
-                  type="text"
-                  required
-                  className="table-search-input"
-                  style={{ flex: 1, padding: '9px 12px', fontSize: '0.86rem' }}
-                  placeholder="Nhập mã vé hoặc dán mã QR (mã đơn trên vé điện tử)..."
-                  value={ticketCode}
-                  onChange={e => setTicketCode(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  disabled={isVerifying}
-                  className="btn-admin-primary"
-                  style={{ padding: '9px 18px', fontSize: '0.86rem', background: 'linear-gradient(135deg, #e11d48, #be123c)' }}
-                >
-                  {isVerifying ? 'Đang kiểm tra...' : 'Kiểm tra'}
-                </button>
-              </form>
-
-              {/* Loading Verification Indicator */}
-              {isVerifying && (
-                <div style={{
-                  padding: 14,
-                  borderRadius: 10,
-                  background: 'rgba(56, 189, 248, 0.12)',
-                  border: '1px solid rgba(56, 189, 248, 0.3)',
-                  color: '#38bdf8',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 10,
-                  fontSize: '0.88rem',
-                  marginBottom: 14
-                }}>
-                  <RefreshCw size={18} className="spin" />
-                  <span>Đang kết nối máy chủ để đối soát thông tin vé...</span>
-                </div>
-              )}
-
-              {/* ─── KẾT QUẢ QUÉT: THÔNG BÁO THÀNH CÔNG / THÔNG BÁO LỖI ─── */}
-              {verifyResult && (
-                <div
-                  className={verifyResult.valid ? 'scan-banner-success' : 'scan-banner-error'}
-                  style={{
-                    padding: 18,
-                    borderRadius: 14,
-                    background: verifyResult.valid
-                      ? 'linear-gradient(180deg, rgba(6, 78, 59, 0.85) 0%, rgba(4, 47, 36, 0.95) 100%)'
-                      : 'linear-gradient(180deg, rgba(127, 29, 29, 0.85) 0%, rgba(69, 10, 10, 0.95) 100%)',
-                    border: `1.5px solid ${verifyResult.valid ? '#10b981' : '#ef4444'}`,
-                    boxShadow: verifyResult.valid
-                      ? '0 12px 30px rgba(16, 185, 129, 0.25)'
-                      : '0 12px 30px rgba(239, 68, 68, 0.25)',
-                    marginBottom: 10
-                  }}
-                >
-                  {/* Banner Header */}
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                    <div style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: '50%',
-                      background: verifyResult.valid ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                      border: `2px solid ${verifyResult.valid ? '#10b981' : '#ef4444'}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}>
-                      {verifyResult.valid ? (
-                        <CheckCircle2 size={26} color="#10b981" />
-                      ) : (
-                        <AlertTriangle size={26} color="#ef4444" />
-                      )}
-                    </div>
-
-                    <div style={{ flex: 1 }}>
-                      <div style={{
-                        fontSize: '1.08rem',
-                        fontWeight: 800,
-                        color: verifyResult.valid ? '#34d399' : '#f87171',
-                        letterSpacing: '0.3px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8
-                      }}>
-                        {verifyResult.valid ? 'SOÁT VÉ THÀNH CÔNG!' : 'SOÁT VÉ THẤT BẠI / VÉ KHÔNG HỢP LỆ!'}
-                      </div>
-
-                      <div style={{
-                        fontSize: '0.88rem',
-                        color: verifyResult.valid ? '#e2e8f0' : '#fecaca',
-                        marginTop: 4,
-                        fontWeight: 500,
-                        lineHeight: 1.4
-                      }}>
-                        {verifyResult.message}
-                      </div>
-
-                      {/* Display Scanned Code for cross checking if error */}
-                      {!verifyResult.valid && verifyResult.code && (
-                        <div style={{
-                          marginTop: 6,
-                          fontSize: '0.76rem',
-                          color: '#94a3b8',
-                          background: 'rgba(0,0,0,0.3)',
-                          padding: '4px 8px',
-                          borderRadius: 6,
-                          display: 'inline-block',
-                          fontFamily: 'monospace'
-                        }}>
-                          Mã đã quét: {verifyResult.code}
-                        </div>
-                      )}
-                    </div>
+            <div className="qr-history">
+              <div className="qr-history-head">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><History size={14} /> Đã quét trong ca ({scanHistory.length})</span>
+                <span style={{ fontWeight: 500, color: 'var(--admin-text-muted)' }}>
+                  {scanHistory.filter(h => h.valid).length} hợp lệ · {scanHistory.filter(h => !h.valid).length} lỗi
+                </span>
+              </div>
+              <div className="qr-history-list">
+                {scanHistory.length === 0 ? (
+                  <div style={{ padding: '18px 14px', textAlign: 'center', fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
+                    Chưa có lượt quét nào.
                   </div>
-
-                  {/* Booking Details Card (When Valid) */}
-                  {verifyResult.valid && verifyResult.booking && (
-                    <div style={{
-                      marginTop: 14,
-                      padding: '12px 14px',
-                      borderRadius: 10,
-                      background: 'rgba(0, 0, 0, 0.4)',
-                      border: '1px solid rgba(255, 255, 255, 0.08)',
-                      fontSize: '0.84rem',
-                      color: '#cbd5e1',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6
-                    }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                        <div>
-                          <span style={{ color: '#94a3b8' }}>Mã đơn vé:</span>{' '}
-                          <strong style={{ color: '#fff', fontFamily: 'monospace' }}>#{verifyResult.booking.id}</strong>
-                        </div>
-                        <div>
-                          <span style={{ color: '#94a3b8' }}>Khách hàng:</span>{' '}
-                          <strong style={{ color: '#fff' }}>{verifyResult.booking.userEmail}</strong>
-                        </div>
-                      </div>
-
-                      <div>
-                        <span style={{ color: '#94a3b8' }}>Phim chiếu:</span>{' '}
-                        <strong style={{ color: '#38bdf8' }}>{verifyResult.booking.movieTitle}</strong>
-                      </div>
-
-                      <div>
-                        <span style={{ color: '#94a3b8' }}>Rạp & Phòng:</span>{' '}
-                        <strong style={{ color: '#fff' }}>{verifyResult.booking.cinemaName} — {verifyResult.booking.roomName}</strong>
-                      </div>
-
-                      {/* Seat Badges */}
-                      <div style={{ marginTop: 6, paddingTop: 8, borderTop: '1px dashed rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: '0.8rem' }}>GHẾ VÀO PHÒNG:</span>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          {(Array.isArray(verifyResult.booking.seats) ? verifyResult.booking.seats : [verifyResult.booking.seats]).map((seat, sIdx) => (
-                            <span
-                              key={sIdx}
-                              style={{
-                                padding: '3px 10px',
-                                borderRadius: 6,
-                                background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                                color: '#000',
-                                fontWeight: 800,
-                                fontSize: '0.85rem'
-                              }}
-                            >
-                              {seat}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Actions / Next Scan Countdown */}
-                  <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                    {verifyResult.valid ? (
-                      <>
-                        {autoScanNext && countdown > 0 ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#34d399', fontSize: '0.82rem' }}>
-                              <Clock size={15} className="spin" />
-                              <span>Tự động quét người tiếp theo sau <strong>{countdown}s</strong>...</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={cancelCountdown}
-                              style={{ background: 'none', border: 'none', color: '#94a3b8', fontSize: '0.76rem', textDecoration: 'underline', cursor: 'pointer' }}
-                            >
-                              (Dừng đếm)
-                            </button>
-                          </div>
-                        ) : (
-                          <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                            Nhấn Space hoặc nút bên dưới để quét tiếp
-                          </span>
-                        )}
-
-                        <button
-                          type="button"
-                          className="btn-admin-primary"
-                          style={{
-                            background: 'linear-gradient(135deg, #10b981, #059669)',
-                            padding: '8px 18px',
-                            fontSize: '0.84rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6
-                          }}
-                          onClick={handleReset}
-                        >
-                          <Check size={16} /> Quét vé tiếp theo (Space)
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span style={{ fontSize: '0.78rem', color: '#fca5a5' }}>
-                          Vui lòng kiểm tra lại vé của khách hoặc quét lại
-                        </span>
-
-                        <button
-                          type="button"
-                          className="btn-admin-primary"
-                          style={{
-                            background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                            padding: '8px 18px',
-                            fontSize: '0.84rem',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6
-                          }}
-                          onClick={handleReset}
-                        >
-                          <RefreshCw size={15} /> Thử lại / Quét mã khác
-                        </button>
-                      </>
-                    )}
+                ) : scanHistory.map(item => (
+                  <div key={item.id} className="qr-history-item">
+                    {item.valid ? <CheckCircle2 size={16} color="#10b981" /> : <AlertTriangle size={16} color="#ef4444" />}
+                    <span className="main" title={item.valid ? item.movieTitle : item.message}>
+                      {item.valid
+                        ? `${item.movieTitle || 'Vé hợp lệ'}${item.seats ? ` — ${Array.isArray(item.seats) ? item.seats.join(', ') : item.seats}` : ''}`
+                        : item.message}
+                    </span>
+                    <span className="time">{item.time}</span>
                   </div>
-                </div>
-              )}
-            </>
-          )}
-
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Footer */}
-        <div className="modal-admin-footer" style={{ padding: '12px 20px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: '0.76rem', color: 'var(--admin-text-muted)' }}>
-            CGV Gate Check-in • Hỗ trợ QR Code & Barcode
-          </div>
-          <button
-            type="button"
-            className="btn-admin-secondary"
-            onClick={() => { stopScanner(); onClose(); }}
-            style={{ fontSize: '0.84rem' }}
-          >
-            Đóng cửa sổ
+        <div className="modal-admin-footer" style={{ padding: '12px 20px' }}>
+          <span style={{ marginRight: 'auto', fontSize: '0.76rem', color: 'var(--admin-text-muted)' }}>
+            Phím tắt: Space quét tiếp · Esc đóng
+          </span>
+          <button type="button" className="btn-admin-secondary" onClick={closeGate} style={{ fontSize: '0.84rem' }}>
+            Đóng cổng soát vé
           </button>
         </div>
       </div>
-
-      {/* Embedded CSS & Laser Scanning Animation */}
-      <style>{`
-        #cgv-qr-reader {
-          border: none !important;
-        }
-        #cgv-qr-reader video {
-          border-radius: 10px !important;
-          object-fit: cover !important;
-          max-height: 280px !important;
-        }
-        #cgv-qr-reader img {
-          display: none !important;
-        }
-        #cgv-qr-reader__scan_region {
-          border: 2px solid rgba(225, 29, 72, 0.8) !important;
-          border-radius: 12px !important;
-          box-shadow: 0 0 20px rgba(225, 29, 72, 0.4) !important;
-        }
-        #cgv-qr-reader__dashboard {
-          display: none !important;
-        }
-
-        .scanner-laser-line {
-          position: absolute;
-          left: 10%;
-          right: 10%;
-          height: 2px;
-          background: linear-gradient(90deg, transparent, #f43f5e, #fb7185, #f43f5e, transparent);
-          box-shadow: 0 0 10px #f43f5e;
-          pointer-events: none;
-          animation: scanLaser 2s ease-in-out infinite alternate;
-          z-index: 5;
-        }
-
-        @keyframes scanLaser {
-          0% { top: 20%; opacity: 0.8; }
-          100% { top: 75%; opacity: 0.8; }
-        }
-
-        .scan-banner-error {
-          animation: shakeError 0.4s ease-in-out;
-        }
-
-        @keyframes shakeError {
-          0%, 100% { transform: translateX(0); }
-          20%, 60% { transform: translateX(-6px); }
-          40%, 80% { transform: translateX(6px); }
-        }
-
-        .spin {
-          animation: spinAnim 1s linear infinite;
-        }
-
-        @keyframes spinAnim {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }
