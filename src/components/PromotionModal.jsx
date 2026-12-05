@@ -1,23 +1,36 @@
 import React, { useState } from 'react';
 import { X, Gift, Check } from 'lucide-react';
 
-export default function PromotionModal({ onClose, onSave }) {
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [discountType, setDiscountType] = useState('FIXED');
-  const [discountValue, setDiscountValue] = useState(50000);
-  const [minOrderValue, setMinOrderValue] = useState(150000);
-  const [applicableTier, setApplicableTier] = useState('ALL');
-  const [usageLimit, setUsageLimit] = useState(1000);
-  const [validFrom, setValidFrom] = useState('2026-09-24');
-  const [validTo, setValidTo] = useState('2026-12-31');
+// promotion = null: tạo mới; promotion = voucher đang có: chỉnh sửa (PUT /promotions/{id})
+export default function PromotionModal({ onClose, onSave, promotion = null }) {
+  const isEdit = Boolean(promotion);
+  const [code, setCode] = useState(promotion?.code || '');
+  const [name, setName] = useState(promotion?.name || '');
+  const [description, setDescription] = useState(promotion?.description || '');
+  const [discountType, setDiscountType] = useState(promotion?.discountType || 'FIXED');
+  const [discountValue, setDiscountValue] = useState(promotion?.discountValue ?? 50000);
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState(promotion?.maxDiscountAmount ?? '');
+  const [minOrderValue, setMinOrderValue] = useState(promotion?.minOrderValue ?? 150000);
+  const [applicableTier, setApplicableTier] = useState(promotion?.applicableTier || 'ALL');
+  const [usageLimit, setUsageLimit] = useState(promotion?.usageLimit ?? 1000);
+  const [maxUsesPerUser, setMaxUsesPerUser] = useState(promotion?.maxUsesPerUser ?? 1);
+  const [isActive, setIsActive] = useState(promotion ? promotion.isActive !== false : true);
+  const [validFrom, setValidFrom] = useState(promotion?.validFrom || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()));
+  const [validTo, setValidTo] = useState(promotion?.validTo || '2026-12-31');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (validTo < validFrom) {
+      setError('Ngày hết hạn phải sau hoặc bằng ngày bắt đầu.');
+      return;
+    }
+    if (discountType === 'PERCENT' && (Number(discountValue) <= 0 || Number(discountValue) > 100)) {
+      setError('Giảm theo phần trăm phải trong khoảng 1–100%.');
+      return;
+    }
 
     const fromIso = new Date(`${validFrom}T00:00:00+07:00`).toISOString();
     const toIso = new Date(`${validTo}T23:59:59+07:00`).toISOString();
@@ -28,13 +41,14 @@ export default function PromotionModal({ onClose, onSave }) {
       description: description || 'Áp dụng giảm giá khi đặt vé tại CGV',
       discountType,
       discountValue: Number(discountValue),
+      maxDiscountAmount: discountType === 'PERCENT' && maxDiscountAmount !== '' ? Number(maxDiscountAmount) : null,
       minOrderValue: Number(minOrderValue),
       applicableTier,
       usageLimit: Number(usageLimit),
-      maxUsesPerUser: 1,
+      maxUsesPerUser: Number(maxUsesPerUser) || 1,
       validFrom: fromIso,
       validTo: toIso,
-      isActive: true
+      isActive
     };
 
     setSubmitting(true);
@@ -42,7 +56,7 @@ export default function PromotionModal({ onClose, onSave }) {
       await onSave(promoPayload);
       onClose();
     } catch (err) {
-      setError(err.message || 'Lỗi khi tạo khuyến mãi.');
+      setError(err.message || (isEdit ? 'Lỗi khi cập nhật khuyến mãi.' : 'Lỗi khi tạo khuyến mãi.'));
     } finally {
       setSubmitting(false);
     }
@@ -52,7 +66,9 @@ export default function PromotionModal({ onClose, onSave }) {
     <div className="modal-admin-overlay" onClick={onClose}>
       <div className="modal-admin-window" onClick={e => e.stopPropagation()}>
         <div className="modal-admin-header">
-          <h3 style={{ fontSize: '1.2rem', color: '#fff' }}>Tạo Mã Giảm Giá / Voucher Mới</h3>
+          <h3 style={{ fontSize: '1.2rem', color: '#fff' }}>
+            {isEdit ? `Chỉnh Sửa Voucher ${promotion.code}` : 'Tạo Mã Giảm Giá / Voucher Mới'}
+          </h3>
           <button onClick={onClose} style={{ color: 'var(--admin-text-muted)' }}>
             <X size={20} />
           </button>
@@ -78,6 +94,8 @@ export default function PromotionModal({ onClose, onSave }) {
                   placeholder="VD: CGVSUMMER50K"
                   value={code}
                   onChange={e => setCode(e.target.value)}
+                  disabled={isEdit}
+                  title={isEdit ? 'Không đổi mã voucher sau khi tạo' : undefined}
                   style={{ textTransform: 'uppercase' }}
                 />
               </div>
@@ -110,6 +128,28 @@ export default function PromotionModal({ onClose, onSave }) {
                   onChange={e => setDiscountValue(e.target.value)}
                 />
               </div>
+            </div>
+
+            {discountType === 'PERCENT' && (
+              <div className="form-field">
+                <label>Giảm tối đa (VNĐ, để trống = không giới hạn)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={maxDiscountAmount}
+                  onChange={e => setMaxDiscountAmount(e.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="form-field">
+              <label>Mô tả / điều kiện áp dụng</label>
+              <input
+                type="text"
+                placeholder="VD: Áp dụng cho suất chiếu 2D từ thứ 2 đến thứ 5"
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+              />
             </div>
 
             <div className="form-row">
@@ -154,15 +194,32 @@ export default function PromotionModal({ onClose, onSave }) {
               </div>
             </div>
 
-            <div className="form-field">
-              <label>Ngày hết hạn</label>
-              <input
-                type="date"
-                required
-                value={validTo}
-                onChange={e => setValidTo(e.target.value)}
-              />
+            <div className="form-row">
+              <div className="form-field">
+                <label>Ngày hết hạn</label>
+                <input
+                  type="date"
+                  required
+                  value={validTo}
+                  onChange={e => setValidTo(e.target.value)}
+                />
+              </div>
+              <div className="form-field">
+                <label>Số lần dùng tối đa / khách</label>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={maxUsesPerUser}
+                  onChange={e => setMaxUsesPerUser(e.target.value)}
+                />
+              </div>
             </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#cbd5e1', fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} />
+              Đang hoạt động (bỏ chọn để tạm khóa voucher)
+            </label>
           </div>
 
           <div className="modal-admin-footer">
@@ -170,7 +227,7 @@ export default function PromotionModal({ onClose, onSave }) {
               Hủy
             </button>
             <button type="submit" className="btn-admin-primary" disabled={submitting}>
-              <Check size={16} /> {submitting ? 'Đang lưu...' : 'Lưu voucher'}
+              <Check size={16} /> {submitting ? 'Đang lưu...' : (isEdit ? 'Cập nhật voucher' : 'Lưu voucher')}
             </button>
           </div>
         </form>

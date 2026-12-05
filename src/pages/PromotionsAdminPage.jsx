@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Gift, Plus, CheckCircle, RefreshCw, Trash2, AlertCircle,
+  Gift, Plus, CheckCircle, RefreshCw, Trash2, AlertCircle, Edit2,
   FileSpreadsheet, Download, Search, X, ChevronLeft, ChevronRight, Filter
 } from 'lucide-react';
 import PromotionModal from '../components/PromotionModal';
 import ExcelImportVoucherModal from '../components/ExcelImportVoucherModal';
 import { AdminApi } from '../services/adminApi';
 import { exportPromotionsToExcel } from '../services/exportExcel';
+import { confirmDialog } from '../services/confirmService';
 
 export default function PromotionsAdminPage() {
   const [promotions, setPromotions] = useState([]);
@@ -19,6 +20,7 @@ export default function PromotionsAdminPage() {
   const [pageSize, setPageSize] = useState(10);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingPromotion, setEditingPromotion] = useState(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [notification, setNotification] = useState(null);
 
@@ -54,8 +56,23 @@ export default function PromotionsAdminPage() {
     }
   };
 
+  const handleUpdatePromotion = async (promoData) => {
+    try {
+      await AdminApi.updatePromotion(editingPromotion.id, promoData);
+      showNotice('success', `Đã cập nhật voucher "${editingPromotion.code}" thành công!`);
+      loadPromotions();
+    } catch (err) {
+      showNotice('error', 'Không thể cập nhật voucher: ' + err.message);
+      throw err;
+    }
+  };
+
   const handleDeletePromotion = async (promo) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa khuyến mãi "${promo.code}"?`)) {
+    if (!(await confirmDialog({
+      title: 'Xóa khuyến mãi',
+      message: `Bạn có chắc muốn xóa khuyến mãi "${promo.code}"?`,
+      confirmText: 'Xóa',
+    }))) {
       return;
     }
     try {
@@ -330,13 +347,22 @@ export default function PromotionsAdminPage() {
                       </span>
                     </td>
                     <td>
-                      <button
-                        className="btn-table-icon delete"
-                        onClick={() => handleDeletePromotion(p)}
-                        title="Xóa voucher"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      <div className="table-action-btns">
+                        <button
+                          className="btn-table-icon"
+                          onClick={() => setEditingPromotion(p)}
+                          title="Chỉnh sửa voucher"
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                        <button
+                          className="btn-table-icon delete"
+                          onClick={() => handleDeletePromotion(p)}
+                          title="Xóa voucher"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -468,6 +494,15 @@ export default function PromotionsAdminPage() {
         <PromotionModal
           onClose={() => setIsModalOpen(false)}
           onSave={handleCreatePromotion}
+        />
+      )}
+
+      {editingPromotion && (
+        <PromotionModal
+          key={editingPromotion.id}
+          promotion={editingPromotion}
+          onClose={() => setEditingPromotion(null)}
+          onSave={handleUpdatePromotion}
         />
       )}
 

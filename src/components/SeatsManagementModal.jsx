@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, CheckCircle, AlertCircle, Download, Upload, RefreshCw } from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
 import { exportSeatsToExcel } from '../services/exportExcel';
+import { confirmDialog } from '../services/confirmService';
 
 const SEAT_TYPES = ['NORMAL', 'VIP', 'SWEETBOX'];
 const SEAT_STATUSES = ['ACTIVE', 'MAINTENANCE', 'BROKEN'];
@@ -260,7 +261,11 @@ export default function SeatsManagementModal({ room, onClose }) {
       showNotice('error', `Không thể gỡ bỏ: ${bookedSeats.map(s => s.label).join(', ')} đang có vé đã đặt!`);
       return;
     }
-    if (!window.confirm(`Gỡ bỏ ${selectedSeats.size} ô ghế này khỏi sơ đồ phòng chiếu? (Thao tác này chỉ dùng khi tháo dỡ ghế tạo lối đi/khoảng trống)`)) return;
+    if (!(await confirmDialog({
+      title: 'Gỡ ghế khỏi sơ đồ',
+      message: `Gỡ bỏ ${selectedSeats.size} ô ghế này khỏi sơ đồ phòng chiếu? Chỉ dùng khi tháo dỡ ghế để tạo lối đi hoặc khoảng trống.`,
+      confirmText: 'Gỡ ghế',
+    }))) return;
     setSaving(true);
     const deletedIds = new Set();
     let lastError = '';

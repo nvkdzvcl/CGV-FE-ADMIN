@@ -228,7 +228,7 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
 
   const handleImport = async () => {
     if (validRows.length === 0) {
-      alert('Không có dòng hợp lệ nào để import!');
+      setError('Không có dòng hợp lệ nào để import!');
       return;
     }
 

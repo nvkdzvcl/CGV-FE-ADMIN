@@ -5,6 +5,8 @@ import {
 } from '../data/adminMockData';
 import { realtime, REALTIME_EVENTS } from './realtimeService';
 
+const ADMIN_MOCK_ENABLED = import.meta.env.VITE_ENABLE_MOCK_FALLBACK === 'true';
+
 const API_BASE = import.meta.env.VITE_API_GATEWAY_URL || 'https://d2z63drupmmdh8.cloudfront.net';
 
 const TOKEN_KEY = 'cgv_admin_token';
@@ -163,10 +165,13 @@ async function adminFetch(path, options = {}, fallbackData = null) {
 
     return json?.data !== undefined ? json.data : json;
   } catch (err) {
-    if (fallbackData !== null && !err.message?.includes('Phiên làm việc đã hết hạn')) {
-      console.warn(`[Admin API Fallback] ${path} -> using mock fallback:`, err.message);
+    const isEmptyFallback = Array.isArray(fallbackData) && fallbackData.length === 0;
+    if (fallbackData !== null && (ADMIN_MOCK_ENABLED || isEmptyFallback)
+        && !err.message?.includes('Phiên làm việc đã hết hạn')) {
+      console.warn(`[Admin API Fallback] ${path} -> ${isEmptyFallback ? 'empty list' : 'mock data'}:`, err.message);
       return typeof fallbackData === 'function' ? fallbackData() : fallbackData;
     }
+    // Mặc định (VITE_ENABLE_MOCK_FALLBACK=false): báo lỗi thật thay vì hiển thị dữ liệu mẫu như thật
     throw err;
   } finally {
     clearTimeout(timeoutId);
@@ -186,6 +191,13 @@ export const BOOKING_STATUS_INFO = {
 
 export function bookingStatusInfo(status) {
   return BOOKING_STATUS_INFO[status] || { label: status || '—', tone: 'warning' };
+}
+
+/** Ngày (yyyy-mm-dd) của một thời điểm ISO theo giờ Việt Nam. */
+function vietnamDate(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso).substring(0, 10)
+    : new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(d);
 }
 
 /** Ngày hôm nay theo giờ Việt Nam (yyyy-mm-dd), không dùng toISOString (UTC). */
@@ -334,8 +346,9 @@ export const AdminApi = {
       ]);
 
       const realStats = statsRes.status === 'fulfilled' && statsRes.value ? statsRes.value : null;
-      const moviesList = moviesRes.status === 'fulfilled' && (moviesRes.value?.data || Array.isArray(moviesRes.value)) ? (moviesRes.value?.data || moviesRes.value) : INITIAL_MOVIES;
-      const showtimesList = showtimesRes.status === 'fulfilled' && (showtimesRes.value?.data || Array.isArray(showtimesRes.value)) ? (showtimesRes.value?.data || showtimesRes.value) : INITIAL_SHOWTIMES;
+      const mockOr = (data) => (ADMIN_MOCK_ENABLED ? data : []);
+      const moviesList = moviesRes.status === 'fulfilled' && (moviesRes.value?.data || Array.isArray(moviesRes.value)) ? (moviesRes.value?.data || moviesRes.value) : mockOr(INITIAL_MOVIES);
+      const showtimesList = showtimesRes.status === 'fulfilled' && (showtimesRes.value?.data || Array.isArray(showtimesRes.value)) ? (showtimesRes.value?.data || showtimesRes.value) : mockOr(INITIAL_SHOWTIMES);
 
       if (realStats) {
         return {
@@ -354,20 +367,20 @@ export const AdminApi = {
                 amount: Number(w.amount || 0) * 1000000,
                 label: `${Number(w.amount || 0)}M`
               }))
-            : DASHBOARD_STATS.weeklyRevenue,
+            : [],
           topMovies: realStats.topMovies || [],
           ...todayShowtimeStats(showtimesRes, showtimesList),
           activeMovies: moviesList.length
         };
       }
 
-      return {
-        ...DASHBOARD_STATS,
-        activeShowtimes: showtimesList.length || 18,
-        activeMovies: moviesList.length || 8
-      };
-    } catch {
-      return DASHBOARD_STATS;
+      if (ADMIN_MOCK_ENABLED) {
+        return { ...DASHBOARD_STATS, activeShowtimes: showtimesList.length, activeMovies: moviesList.length };
+      }
+      throw new Error(statsRes.reason?.message || 'Không lấy được số liệu thống kê từ booking-service');
+    } catch (err) {
+      if (ADMIN_MOCK_ENABLED) return DASHBOARD_STATS;
+      throw err;
     }
   },
 
@@ -452,17 +465,17 @@ export const AdminApi = {
 
   // ─── MOVIES MANAGEMENT ───
   getMovies: async () => {
-    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=50&sort=releaseDate,desc', {}, INITIAL_MOVIES);
-    const list = Array.isArray(res) ? res : (res?.data || INITIAL_MOVIES);
+    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=50&sort=releaseDate,desc', {}, ADMIN_MOCK_ENABLED ? INITIAL_MOVIES : null);
+    const list = Array.isArray(res) ? res : (res?.data || []);
     return list.map(m => ({
       id: m.id,
       title: m.title,
       originalTitle: m.subTitle || m.originalTitle || m.title,
-      duration: m.durationMinutes || m.duration || 120,
+      duration: m.durationMinutes ?? m.duration ?? '',
       ageRating: m.ageRating || '',
-      genre: Array.isArray(m.genres) ? m.genres.map(g => g.name || g).join(', ') : (m.genre || 'Hành Động'),
+      genre: Array.isArray(m.genres) ? m.genres.map(g => g.name || g).join(', ') : (m.genre || ''),
       genres: m.genres || [],
-      releaseDate: m.releaseDate ? String(m.releaseDate).substring(0, 10) : '2026-09-01',
+      releaseDate: m.releaseDate ? String(m.releaseDate).substring(0, 10) : '',
       endDate: m.endDate ? String(m.endDate).substring(0, 10) : '',
       supportedModes: m.supportedModes || '2D',
       showingStatus: m.showingStatus || 'NOW_SHOWING',
@@ -470,10 +483,9 @@ export const AdminApi = {
       trailerYoutubeUrl: m.trailerYoutubeUrl || '',
       synopsis: m.synopsis || '',
       director: m.director || '',
-      language: m.language || 'Tiếng Việt',
+      language: m.language || '',
       country: m.country || '',
-      isFeatured: m.isFeatured || false,
-      revenue: m.revenue || 450000000
+      isFeatured: m.isFeatured || false
     }));
   },
 
@@ -681,8 +693,8 @@ export const AdminApi = {
 
   // ─── CINEMAS & ROOMS ───
   getCinemas: async () => {
-    const res = await adminFetch('/api/v1/catalogs/cinemas', {}, INITIAL_CINEMAS);
-    const list = Array.isArray(res) ? res : (res?.data || INITIAL_CINEMAS);
+    const res = await adminFetch('/api/v1/catalogs/cinemas', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
+    const list = Array.isArray(res) ? res : (res?.data || []);
     const results = await Promise.all(list.map(async c => {
       try {
         const rooms = await AdminApi.getCinemaRooms(c.id);
@@ -931,6 +943,15 @@ export const AdminApi = {
   },
 
   // ─── ROLES ───
+  // ─── SEAT TYPES (danh mục loại ghế & phụ thu) ───
+  getSeatTypes: async () => {
+    const res = await adminFetch('/api/v1/catalogs/seat-types');
+    return Array.isArray(res) ? res : (res?.data || []);
+  },
+  createSeatType: (payload) => adminFetch('/api/v1/catalogs/seat-types', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSeatType: (name, payload) => adminFetch(`/api/v1/catalogs/seat-types/${encodeURIComponent(name)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteSeatType: (name) => adminFetch(`/api/v1/catalogs/seat-types/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+
   getRoles: () => adminFetch('/api/v1/roles'),
   getRoleComposites: (roleName) => adminFetch(`/api/v1/roles/${encodeURIComponent(roleName)}/composites`),
   createRole: (role) => adminFetch('/api/v1/roles', { method: 'POST', body: JSON.stringify(role) }),
@@ -995,12 +1016,10 @@ export const AdminApi = {
     params.append('page', page.toString());
     params.append('size', size.toString());
 
-    const res = await adminFetch(`/api/v1/bookings/admin/search?${params.toString()}`, {}, {
-      data: INITIAL_BOOKINGS,
-      totalElements: INITIAL_BOOKINGS.length
-    });
+    const res = await adminFetch(`/api/v1/bookings/admin/search?${params.toString()}`, {},
+      ADMIN_MOCK_ENABLED ? { data: INITIAL_BOOKINGS, totalElements: INITIAL_BOOKINGS.length } : null);
 
-    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : INITIAL_BOOKINGS);
+    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
     // Không dùng giá trị giả: trường nào backend không có thì để trống
     return list.map(b => ({
       id: b.bookingId || b.id,
@@ -1017,7 +1036,13 @@ export const AdminApi = {
       totalAmount: Number(b.finalAmount ?? b.totalAmount ?? 0),
       status: b.status === 'CONFIRMED' ? 'PAID' : b.status,
       checkinStatus: b.status === 'USED' ? 'CHECKED_IN' : (b.status === 'REFUNDED' ? 'REFUNDED' : 'PENDING'),
-      rawStatus: b.status
+      rawStatus: b.status,
+      checkedInAt: b.checkedInAt || null,
+      checkedInBy: b.checkedInBy || '',
+      refundRequestStatus: b.refundRequestStatus || null,
+      refundRequestedAt: b.refundRequestedAt || null,
+      refundRequestReason: b.refundRequestReason || '',
+      refundRequestNote: b.refundRequestNote || ''
     }));
   },
 
@@ -1029,6 +1054,14 @@ export const AdminApi = {
     if (match) return match[0].toLowerCase();
     // 2. Strip standard prefixes like CGV_TICKET_, TICKET_, BK-, BOOKING_, CGV-
     return trimmed.replace(/^(CGV_TICKET_|TICKET_|BK-|BOOKING_|CGV-)/i, '');
+  },
+
+  rejectRefundRequest: async (bookingId, note) => {
+    const cleanId = AdminApi.extractUuid(bookingId);
+    return await adminFetch(`/api/v1/bookings/admin/refund-request/${cleanId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ note })
+    });
   },
 
   adminCheckIn: async (bookingId) => {
@@ -1068,31 +1101,7 @@ export const AdminApi = {
       }
     }
 
-    // If it's a mock ID from mock data (e.g. BK-894210)
-    const mockBooking = INITIAL_BOOKINGS.find(b =>
-      b.id.toUpperCase() === cleanId.toUpperCase() ||
-      b.id.toUpperCase() === ticketCode.trim().toUpperCase()
-    );
-
-    if (!isStandardUuid && mockBooking) {
-      if (mockBooking.checkinStatus === 'CHECKED_IN') {
-        return { valid: false, code: cleanId, message: 'Vé này đã được quét sử dụng trước đó!' };
-      }
-      mockBooking.checkinStatus = 'CHECKED_IN';
-      return {
-        valid: true,
-        booking: {
-          id: mockBooking.id,
-          movieTitle: mockBooking.movieTitle,
-          cinemaName: mockBooking.cinemaName,
-          roomName: mockBooking.roomName,
-          seats: Array.isArray(mockBooking.seats) ? mockBooking.seats : [mockBooking.seats],
-          userEmail: mockBooking.userEmail
-        },
-        message: 'Soát vé thành công! Cho phép khách vào phòng chiếu.'
-      };
-    }
-
+    // Luôn xác thực qua booking-service (không chấp nhận mã vé mẫu/giả ở phía trình duyệt)
     try {
       const res = await AdminApi.adminCheckIn(cleanId);
       return {
@@ -1108,14 +1117,6 @@ export const AdminApi = {
         message: 'Soát vé QR thành công! Vé đã chuyển sang trạng thái ĐÃ SỬ DỤNG.'
       };
     } catch (err) {
-      if (mockBooking) {
-        if (mockBooking.checkinStatus === 'CHECKED_IN') {
-          return { valid: false, code: cleanId, message: 'Vé này đã được quét sử dụng trước đó!' };
-        }
-        mockBooking.checkinStatus = 'CHECKED_IN';
-        return { valid: true, booking: mockBooking, message: 'Soát vé thành công! Cho phép vào phòng chiếu.' };
-      }
-
       let errorMsg = err.message || 'Mã vé không tồn tại hoặc đã bị hủy/hoàn vé.';
       if (errorMsg.includes('UUID string too large') || (errorMsg.includes('Failed to convert') && errorMsg.includes('UUID'))) {
         errorMsg = 'Mã QR không đúng định dạng mã vé của rạp CGV.';
@@ -1130,8 +1131,8 @@ export const AdminApi = {
 
   // ─── PROMOTIONS & VOUCHERS ───
   getPromotions: async () => {
-    const res = await adminFetch('/api/v1/marketings/promotions?page=0&size=50', {}, INITIAL_PROMOTIONS);
-    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : INITIAL_PROMOTIONS);
+    const res = await adminFetch('/api/v1/marketings/promotions?page=0&size=50', {}, ADMIN_MOCK_ENABLED ? INITIAL_PROMOTIONS : null);
+    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
     return list.map(p => ({
       id: p.id,
       code: p.code,
@@ -1140,13 +1141,16 @@ export const AdminApi = {
       discountType: p.discountType === 'PERCENTAGE' || p.discountType === 'PERCENT' ? 'PERCENT' : 'FIXED',
       discountValue: Number(p.discountValue || 0),
       maxDiscountAmount: p.maxDiscountAmount ? Number(p.maxDiscountAmount) : null,
+      maxUsesPerUser: p.maxUsesPerUser || 1,
       minOrderValue: Number(p.minOrderValue || 0),
       applicableTier: p.applicableTier || 'ALL',
       usedCount: p.usedCount || 0,
       usageLimit: p.usageLimit || 1000,
-      validFrom: p.validFrom ? String(p.validFrom).substring(0, 10) : '2026-09-01',
-      validTo: p.validTo ? String(p.validTo).substring(0, 10) : '2026-12-31',
-      isActive: p.isActive !== false
+      // Ngày theo giờ VN (validTo lưu 23:59:59 +07 = 16:59 UTC)
+      validFrom: p.validFrom ? vietnamDate(p.validFrom) : '',
+      validTo: p.validTo ? vietnamDate(p.validTo) : '',
+      // Backend trả "active" (boolean); "isActive" chỉ có ở dữ liệu cũ
+      isActive: (p.active ?? p.isActive) !== false
     }));
   },
 

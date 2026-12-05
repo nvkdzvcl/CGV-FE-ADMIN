@@ -88,3 +88,36 @@
   color: #ef4444;
   background: rgba(239, 68, 68, 0.15);
 }
+/* Bảng nhiều cột: padding nhỏ hơn để cột thao tác không bị đẩy ra ngoài ở màn 1280–1536 px */
+.admin-data-table.compact th,
+.admin-data-table.compact td {
+  padding: 12px 10px;
+}
+.admin-data-table.compact .table-action-btns {
+  gap: 4px;
+}
+.admin-data-table.compact .btn-table-icon {
+  width: auto;
+  min-width: 32px;
+}
+.bookings-table .col-movie {
+  min-width: 170px;
+}
+.bookings-table .col-customer {
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+.bookings-table .col-status {
+  max-width: 190px;
+  overflow-wrap: anywhere; /* email người soát vé dài không được giữ cột rộng ra */
+}
+.bookings-table .col-status .status-pill {
+  white-space: nowrap;
+}
+.bookings-table .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  max-width: 160px;
+}
