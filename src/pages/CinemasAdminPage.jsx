@@ -1321,7 +1321,7 @@ export default function CinemasAdminPage() {
           </div>
 
           <div className="table-responsive">
-            <table className="admin-data-table">
+            <table className="admin-data-table compact">
               <thead>
                 <tr>
                   <th>Mã phòng</th>

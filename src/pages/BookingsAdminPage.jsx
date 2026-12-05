@@ -362,7 +362,7 @@ export default function BookingsAdminPage() {
         </div>
 
         <div className="table-responsive">
-          <table className="admin-data-table">
+          <table className="admin-data-table compact bookings-table">
             <thead>
               <tr>
                 <th>Mã Vé</th>
@@ -371,21 +371,20 @@ export default function BookingsAdminPage() {
                 <th>Rạp & Phòng</th>
                 <th>Vị Trí Ghế</th>
                 <th>Số Tiền</th>
-                <th>Thanh Toán</th>
-                <th>Soát Vé Cửa</th>
+                <th>Trạng Thái</th>
                 <th>Thao Tác Quầy</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="9" style={{ textAlign: 'center', padding: '36px 0', color: 'var(--admin-text-muted)' }}>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '36px 0', color: 'var(--admin-text-muted)' }}>
                     Đang tải danh sách vé từ máy chủ...
                   </td>
                 </tr>
               ) : filteredBookings.length === 0 ? (
                 <tr>
-                  <td colSpan="9" style={{ textAlign: 'center', padding: '36px 0', color: 'var(--admin-text-muted)' }}>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '36px 0', color: 'var(--admin-text-muted)' }}>
                     Không tìm thấy đơn vé nào khớp với tiêu chí tìm kiếm.
                   </td>
                 </tr>
@@ -397,7 +396,7 @@ export default function BookingsAdminPage() {
                         {String(b.id).length > 12 ? `${String(b.id).substring(0, 8)}...` : b.id}
                       </code>
                     </td>
-                    <td>
+                    <td className="col-customer">
                       <div style={{ fontWeight: 600, color: '#fff' }}>{b.userName || b.userEmail || 'Thành viên'}</div>
                       {b.userPhone && (
                         <div style={{ fontSize: '0.78rem', color: 'var(--admin-primary-hover)' }}>{b.userPhone}</div>
@@ -409,7 +408,7 @@ export default function BookingsAdminPage() {
                         <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>ID: {b.userId}</div>
                       )}
                     </td>
-                    <td>
+                    <td className="col-movie">
                       <strong style={{ color: '#fff' }}>{b.movieTitle}</strong>
                       {b.showtimeStart && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
@@ -420,7 +419,7 @@ export default function BookingsAdminPage() {
                     <td>{b.cinemaName} • {b.roomName}</td>
                     <td><span className="badge-tag">{Array.isArray(b.seats) ? b.seats.join(', ') : b.seats}</span></td>
                     <td><strong>{Number(b.totalAmount || 0).toLocaleString('vi-VN')}đ</strong></td>
-                    <td>
+                    <td className="col-status">
                       <span className={`status-pill ${bookingStatusInfo(b.rawStatus).tone}`}>
                         {bookingStatusInfo(b.rawStatus).label.toUpperCase()}
                       </span>
@@ -432,13 +431,11 @@ export default function BookingsAdminPage() {
                           ⚠ Khách yêu cầu hủy{b.refundRequestedAt ? ` (${formatVnDateTime(b.refundRequestedAt)})` : ''}
                         </div>
                       )}
-                    </td>
-                    <td>
-                      <span className={`status-pill ${b.checkinStatus === 'CHECKED_IN' || b.rawStatus === 'USED' ? 'success' : (b.rawStatus === 'REFUNDED' ? 'danger' : 'warning')}`}>
-                        {b.checkinStatus === 'CHECKED_IN' || b.rawStatus === 'USED'
-                          ? 'ĐÃ VÀO RẠP'
-                          : (b.rawStatus === 'CONFIRMED' ? 'CHƯA QUÉT' : '—')}
-                      </span>
+                      {b.rawStatus === 'CONFIRMED' && b.checkinStatus !== 'CHECKED_IN' && (
+                        <div style={{ marginTop: 6 }}>
+                          <span className="status-pill warning">CHƯA QUÉT</span>
+                        </div>
+                      )}
                       {b.checkedInAt && (
                         <div style={{ marginTop: 4, fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>
                           {formatVnDateTime(b.checkedInAt)}{b.checkedInBy ? ` • ${b.checkedInBy}` : ''}
@@ -446,7 +443,7 @@ export default function BookingsAdminPage() {
                       )}
                     </td>
                     <td>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <div className="row-actions">
                         {b.rawStatus === 'CONFIRMED' && (
                           <button
                             className="btn-admin-primary btn-admin-sm"
