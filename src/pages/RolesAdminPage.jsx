@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Plus, Trash2, Pencil, RefreshCw, CheckCircle, AlertCircle, X, Check, Users, Key, Search } from 'lucide-react';
+import { Shield, Plus, Trash2, Pencil, RefreshCw, CheckCircle, AlertCircle, X, Check, Users, Key, Search, Crown, Building, Ticket, Megaphone, UserRound } from 'lucide-react';
+import '../styles/admin-roles.css';
 import { AdminApi } from '../services/adminApi';
 
 // Role nghiệp vụ có sẵn trong realm cgv-realm (không cho xóa); mô tả tiếng Việt để hiển thị
@@ -9,6 +10,17 @@ const SYSTEM_ROLE_DESCRIPTIONS = {
   TICKET_STAFF: 'Nhân viên quầy vé — bán vé và soát vé QR',
   CONTENT_MANAGER: 'Quản lý nội dung — phim, banner, tin tức và khuyến mãi',
   MEMBER_USER: 'Thành viên CGV — role mặc định khi đăng ký tài khoản',
+};
+
+// Tên hiển thị + biểu tượng cho thẻ vai trò
+const ROLE_META = {
+  SUPER_ADMIN: { title: 'Quản trị tối cao', icon: Crown, color: '#f43f5e' },
+  ADMIN: { title: 'Quản trị viên', icon: Shield, color: '#f43f5e' },
+  CINEMA_MANAGER: { title: 'Quản lý cụm rạp', icon: Building, color: '#f59e0b' },
+  TICKET_STAFF: { title: 'Nhân viên quầy vé', icon: Ticket, color: '#38bdf8' },
+  CONTENT_MANAGER: { title: 'Quản lý nội dung', icon: Megaphone, color: '#a78bfa' },
+  MARKETING: { title: 'Marketing', icon: Megaphone, color: '#a78bfa' },
+  MEMBER_USER: { title: 'Thành viên CGV', icon: UserRound, color: '#34d399' },
 };
 
 // Mô tả tiếng Việt cho các quyền chi tiết (Keycloak đang lưu mô tả không dấu)
@@ -58,7 +70,7 @@ export default function RolesAdminPage() {
   const [editDescription, setEditDescription] = useState('');
   const [newRole, setNewRole] = useState({ name: '', description: '' });
   const [assignUserId, setAssignUserId] = useState('');
-  const [apiStatus, setApiStatus] = useState(null); // null | 'testing' | 'ok' | 'error'
+  const [assigning, setAssigning] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
 
   const showNotice = (type, message) => {
@@ -74,7 +86,8 @@ export default function RolesAdminPage() {
         .filter(r => !isKeycloakBuiltin(r.name))
         .map(r => ({
           ...r,
-          isSystem: Boolean(SYSTEM_ROLE_DESCRIPTIONS[r.name]),
+          // Quyền chi tiết được backend dùng để kiểm tra quyền API nên cũng không cho xóa
+          isSystem: Boolean(SYSTEM_ROLE_DESCRIPTIONS[r.name] || PERMISSION_DESCRIPTIONS[r.name]),
           description: SYSTEM_ROLE_DESCRIPTIONS[r.name] || PERMISSION_DESCRIPTIONS[r.name] || r.description,
         }))
         // Role nghiệp vụ lên trước, quyền chi tiết (dạng "x:y") phía sau
@@ -93,26 +106,6 @@ export default function RolesAdminPage() {
       showNotice('error', 'Không tải được vai trò: ' + err.message);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const testApi = async () => {
-    setApiStatus('testing');
-    try {
-      const token = localStorage.getItem('cgv_admin_token');
-      const res = await fetch('http://localhost:8000/api/v1/roles', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        setApiStatus('ok');
-        showNotice('success', `API GET /roles OK — Status ${res.status}`);
-      } else {
-        setApiStatus('error');
-        showNotice('error', `API GET /roles thất bại — Status ${res.status}`);
-      }
-    } catch (err) {
-      setApiStatus('error');
-      showNotice('error', 'Không kết nối được API: ' + err.message);
     }
   };
 
@@ -155,24 +148,44 @@ export default function RolesAdminPage() {
     }
   };
 
-  const handleAssignRole = async () => {
-    if (!assignUserId.trim() || !assignModal) return;
+  // Gán qua AdminApi: đúng gateway theo VITE_API_GATEWAY_URL và tự làm mới token
+  // (trước đây gọi cứng địa chỉ gateway local nên bản deploy luôn lỗi)
+  const assignToUser = async (userId, roleName) => {
+    const id = String(userId || '').trim();
+    if (!id) { showNotice('error', 'Vui lòng nhập User ID!'); return false; }
+    setAssigning(true);
     try {
-      const token = localStorage.getItem('cgv_admin_token');
-      const res = await fetch(`http://localhost:8000/api/v1/users/${assignUserId.trim()}/roles`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ role: assignModal.name })
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.message || `HTTP ${res.status}`);
-      showNotice('success', `Đã gán role "${assignModal.name}" cho user ID: ${assignUserId}`);
-      setAssignModal(null);
-      setAssignUserId('');
+      await AdminApi.assignRole(id, roleName);
+      showNotice('success', `Đã gán vai trò ${ROLE_META[roleName]?.title || roleName} cho user ${id}.`);
+      return true;
     } catch (err) {
       showNotice('error', 'Lỗi gán role: ' + err.message);
+      return false;
+    } finally {
+      setAssigning(false);
     }
   };
+
+  const handleAssignRole = async () => {
+    if (!assignModal) return;
+    if (await assignToUser(assignUserId, assignModal.name)) {
+      setAssignModal(null);
+      setAssignUserId('');
+    }
+  };
+
+  const matchesSearch = (r) => {
+    const q = searchKeyword.toLowerCase().trim();
+    if (!q) return true;
+    return r.name?.toLowerCase().includes(q) || r.description?.toLowerCase().includes(q)
+      || ROLE_META[r.name]?.title.toLowerCase().includes(q);
+  };
+  const isPermission = (r) => r.name.includes(':');
+  const roleOrder = (name) => { const i = Object.keys(ROLE_META).indexOf(name); return i < 0 ? 99 : i; };
+  const businessRolesAll = roles.filter(r => !isPermission(r))
+    .sort((a, b) => roleOrder(a.name) - roleOrder(b.name) || a.name.localeCompare(b.name));
+  const businessRoles = businessRolesAll.filter(matchesSearch);
+  const permissionRoles = roles.filter(r => isPermission(r) && matchesSearch(r));
 
   return (
     <div style={{ padding: '0' }}>
@@ -191,10 +204,7 @@ export default function RolesAdminPage() {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn-admin-secondary" onClick={testApi} disabled={apiStatus === 'testing'}>
-              {apiStatus === 'testing' ? '⏳ Đang test...' : apiStatus === 'ok' ? '✅ API OK' : apiStatus === 'error' ? '❌ API Lỗi' : '🔌 Test API'}
-            </button>
-            <button className="btn-admin-secondary" onClick={loadRoles}>
+            <button className="btn-admin-secondary" onClick={loadRoles} aria-label="Tải lại">
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
             </button>
             <button className="btn-admin-primary" onClick={() => setAddModal(true)}>
@@ -239,108 +249,116 @@ export default function RolesAdminPage() {
         )}
       </div>
 
-      {/* Role Cards Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 16, marginBottom: 24 }}>
-        {roles.filter(r => {
-          if (!searchKeyword.trim()) return true;
-          const q = searchKeyword.toLowerCase().trim();
-          return r.name?.toLowerCase().includes(q) || r.description?.toLowerCase().includes(q);
-        }).map(role => {
+      {/* Vai trò nghiệp vụ */}
+      <div className="roles-grid">
+        {businessRoles.map(role => {
           const perms = permsByRole[role.name] || [];
+          const meta = ROLE_META[role.name] || { title: role.name, icon: Shield, color: '#60a5fa' };
+          const Icon = meta.icon;
           return (
-            <div key={role.name} style={{
-              padding: '20px', borderRadius: 12,
-              background: 'var(--admin-bg-card)', border: '1px solid var(--admin-border)',
-              position: 'relative'
-            }}>
-              {/* Role Badge */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className={`status-pill ${role.name === 'SUPER_ADMIN' ? 'danger' : role.name === 'CINEMA_MANAGER' ? 'warning' : role.name === 'TICKET_STAFF' ? 'info' : 'success'}`}>
-                      <Shield size={12} style={{ display: 'inline', marginRight: 4 }} />
-                      {role.name}
-                    </span>
-                    {role.isSystem && (
-                      <span style={{ fontSize: '0.7rem', color: '#6b7280', background: 'rgba(255,255,255,0.05)', padding: '2px 8px', borderRadius: 10 }}>System</span>
-                    )}
-                  </div>
-                  <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.82rem', marginTop: 8, lineHeight: 1.5 }}>
-                    {role.description || 'Không có mô tả'}
-                  </p>
+            <article key={role.name} className="role-card">
+              <header className="role-card-head">
+                <span className="role-icon" style={{ color: meta.color, background: `${meta.color}22`, borderColor: `${meta.color}55` }}>
+                  <Icon size={18} />
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="role-title">{meta.title}</div>
+                  <code className="role-code">{role.name}</code>
                 </div>
-                {!role.isSystem && (
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button aria-label={`Sửa role ${role.name}`} onClick={() => { setEditRole(role); setEditDescription(role.description || ''); }}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#93c5fd', padding: 4 }}>
-                      <Pencil size={15} />
+                {role.isSystem ? (
+                  <span className="role-system" title="Vai trò có sẵn của hệ thống, không xóa được">Hệ thống</span>
+                ) : (
+                  <div style={{ display: 'flex', gap: 2 }}>
+                    <button className="role-icon-btn" aria-label={`Sửa role ${role.name}`} onClick={() => { setEditRole(role); setEditDescription(role.description || ''); }}>
+                      <Pencil size={14} />
                     </button>
-                    <button aria-label={`Xóa role ${role.name}`} onClick={() => setConfirmDelete(role)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: 4 }}>
-                      <Trash2 size={15} />
+                    <button className="role-icon-btn danger" aria-label={`Xóa role ${role.name}`} onClick={() => setConfirmDelete(role)}>
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 )}
-              </div>
-
-              {/* Permissions */}
-              {perms.length > 0 && (
-                <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)', marginBottom: 6, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Quyền hạn:</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              </header>
+              <p className="role-desc">{role.description || 'Không có mô tả'}</p>
+              <div className="role-perms">
+                <span className="role-perms-label">Quyền hạn ({perms.length})</span>
+                {perms.length ? (
+                  <div className="role-perm-chips">
                     {perms.map(p => (
-                      <span key={p} style={{
-                        fontSize: '0.72rem', padding: '2px 8px', borderRadius: 4,
-                        background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.2)',
-                        color: '#93c5fd'
-                      }}>{p}</span>
+                      <span key={p} className="role-perm-chip" title={PERMISSION_DESCRIPTIONS[p] || p}>{p}</span>
                     ))}
                   </div>
-                </div>
-              )}
-
-              {/* Assign Button */}
-              <button className="btn-admin-secondary" style={{ width: '100%', fontSize: '0.82rem', marginTop: 4 }}
-                onClick={() => setAssignModal(role)}>
-                <Users size={13} /> Gán role này cho user
+                ) : <span className="role-perms-empty">Không có quyền con</span>}
+              </div>
+              <button className="btn-admin-secondary role-assign" onClick={() => setAssignModal(role)}>
+                <Users size={13} /> Gán cho người dùng
               </button>
-            </div>
+            </article>
           );
         })}
+        {!loading && businessRoles.length === 0 && (
+          <div className="roles-empty">Không có vai trò nào khớp tìm kiếm.</div>
+        )}
       </div>
 
-      {/* Quick assign by UserId */}
+      {/* Quyền chi tiết (role dạng "nhóm:hành động") */}
+      {permissionRoles.length > 0 && (
+        <div className="table-panel" style={{ marginBottom: 24 }}>
+          <div className="table-toolbar">
+            <h3 style={{ color: '#fff', fontSize: '1rem', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Key size={16} /> Quyền chi tiết ({permissionRoles.length})
+            </h3>
+            <span style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
+              Các quyền này được gộp vào vai trò nghiệp vụ ở trên
+            </span>
+          </div>
+          <table className="admin-data-table compact">
+            <thead>
+              <tr><th>Mã quyền</th><th>Ý nghĩa</th><th>Thuộc vai trò</th><th style={{ width: 120 }} /></tr>
+            </thead>
+            <tbody>
+              {permissionRoles.map(role => (
+                <tr key={role.name}>
+                  <td><code className="role-code">{role.name}</code></td>
+                  <td>{role.description || '—'}</td>
+                  <td>
+                    {businessRolesAll.filter(r => (permsByRole[r.name] || []).includes(role.name))
+                      .map(r => ROLE_META[r.name]?.title || r.name).join(', ') || '—'}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    {!role.isSystem && (
+                      <>
+                        <button className="role-icon-btn" aria-label={`Sửa ${role.name}`} onClick={() => { setEditRole(role); setEditDescription(role.description || ''); }}><Pencil size={14} /></button>
+                        <button className="role-icon-btn danger" aria-label={`Xóa ${role.name}`} onClick={() => setConfirmDelete(role)}><Trash2 size={14} /></button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Gán nhanh theo User ID */}
       <div className="table-panel" style={{ padding: 20 }}>
-        <h3 style={{ color: '#fff', fontSize: '1rem', marginBottom: 12 }}>Gán Quyền Nhanh</h3>
+        <h3 style={{ color: '#fff', fontSize: '1rem', marginBottom: 4 }}>Gán quyền nhanh</h3>
+        <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.8rem', margin: '0 0 12px' }}>
+          Nhập User ID (xem ở trang Người dùng) rồi chọn vai trò cần gán.
+        </p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <input
             type="text"
             className="table-search-input"
             style={{ flex: 1, minWidth: 220 }}
-            placeholder="Nhập User ID cần phân quyền..."
+            placeholder="User ID cần phân quyền..."
             value={assignUserId}
             onChange={e => setAssignUserId(e.target.value)}
           />
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {['SUPER_ADMIN', 'CINEMA_MANAGER', 'TICKET_STAFF'].map(r => (
-              <button key={r} className="btn-admin-secondary" style={{ fontSize: '0.8rem' }}
-                onClick={async () => {
-                  if (!assignUserId.trim()) { showNotice('error', 'Vui lòng nhập User ID!'); return; }
-                  try {
-                    const token = localStorage.getItem('cgv_admin_token');
-                    const res = await fetch(`http://localhost:8000/api/v1/users/${assignUserId.trim()}/roles`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                      body: JSON.stringify({ role: r })
-                    });
-                    const json = await res.json().catch(() => ({}));
-                    if (!res.ok) throw new Error(json.message || `HTTP ${res.status}`);
-                    showNotice('success', `Gán role ${r} thành công!`);
-                  } catch (err) {
-                    showNotice('error', 'Lỗi: ' + err.message);
-                  }
-                }}>
-                <Shield size={12} /> → {r}
+            {businessRolesAll.map(r => (
+              <button key={r.name} className="btn-admin-secondary" style={{ fontSize: '0.8rem' }} disabled={assigning}
+                onClick={() => assignToUser(assignUserId, r.name)}>
+                <Shield size={12} /> {ROLE_META[r.name]?.title || r.name}
               </button>
             ))}
           </div>
