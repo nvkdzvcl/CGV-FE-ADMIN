@@ -12,6 +12,7 @@ export default function DashboardPage() {
   const [movies, setMovies] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [exportError, setExportError] = useState('');
 
   const loadDashboard = async () => {
     setLoading(true);
@@ -56,16 +57,20 @@ export default function DashboardPage() {
   const breakdown = stats.statusBreakdown || {};
 
   const handleExportReport = async () => {
+    setExportError('');
     try {
       await exportDashboardReport(stats);
     } catch (err) {
-      alert('Không thể xuất báo cáo: ' + (err.message || 'Lỗi không xác định'));
+      setExportError('Không thể xuất báo cáo: ' + (err.message || 'Lỗi không xác định'));
     }
   };
 
   return (
     <div className="dashboard-page">
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+        {exportError && (
+          <span role="alert" style={{ color: '#f87171', fontSize: '0.85rem' }}>{exportError}</span>
+        )}
         <button className="btn-admin-secondary" onClick={handleExportReport} title="Xuất báo cáo thống kê ra Excel">
           <Download size={14} /> Xuất báo cáo Excel
         </button>
