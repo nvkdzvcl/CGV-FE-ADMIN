@@ -52,6 +52,9 @@ export default function PaymentsAdminPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [reconcileResult, setReconcileResult] = useState(null);
   const [reconciling, setReconciling] = useState(false);
+  const [failFormOpen, setFailFormOpen] = useState(false);
+  const [failReason, setFailReason] = useState('');
+  const [markingFailed, setMarkingFailed] = useState(false);
 
   const loadPaymentsData = useCallback(async () => {
     setLoading(true);
@@ -74,6 +77,8 @@ export default function PaymentsAdminPage() {
   const openDetail = async (payment) => {
     setSelectedPayment(payment);
     setReconcileResult(null);
+    setFailFormOpen(false);
+    setFailReason('');
     setDetailLoading(true);
     try {
       const detail = await AdminApi.getPaymentDetail(payment.id);
@@ -100,6 +105,30 @@ export default function PaymentsAdminPage() {
       setReconciling(false);
     }
   };
+
+  const handleMarkFailed = async () => {
+    if (!selectedPayment) return;
+    const reason = failReason.trim();
+    if (reason.length < 10) {
+      showNotice('error', 'Nhập lý do ít nhất 10 ký tự (VD: đã kiểm tra Merchant Admin VNPay, khách chưa bị trừ tiền)');
+      return;
+    }
+    setMarkingFailed(true);
+    try {
+      const updated = await AdminApi.markPaymentFailed(selectedPayment.id, reason);
+      setSelectedPayment(updated);
+      setFailFormOpen(false);
+      setFailReason('');
+      showNotice('success', 'Đã chuyển giao dịch sang thất bại; ghế của đơn sẽ được nhả trong khoảng 30 giây');
+      loadPaymentsData();
+    } catch (err) {
+      showNotice('error', 'Không đánh dấu thất bại được: ' + err.message);
+    } finally {
+      setMarkingFailed(false);
+    }
+  };
+
+  const canMarkFailed = selectedPayment?.provider === 'VNPAY' && selectedPayment?.status === 'PENDING';
 
   useEffect(() => {
     loadPaymentsData();
@@ -762,6 +791,54 @@ export default function PaymentsAdminPage() {
                 </div>
               )}
 
+              {canMarkFailed && failFormOpen && (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.06)', border: '1px solid rgba(239, 68, 68, 0.35)',
+                  padding: '12px 14px', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 8
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#f87171', fontWeight: 600, fontSize: '0.85rem' }}>
+                    <AlertCircle size={16} /> Đánh dấu giao dịch thất bại
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.76rem', color: '#94a3b8', lineHeight: 1.5 }}>
+                    Chỉ dùng khi đơn đã quá hạn thanh toán và bạn đã kiểm tra trên Merchant Admin của VNPay rằng khách
+                    chưa bị trừ tiền. Ghế của đơn sẽ được nhả cho khách khác. Nếu sau đó VNPay vẫn báo đã thu tiền,
+                    giao dịch chuyển sang "Chờ hoàn tiền".
+                  </p>
+                  <textarea
+                    value={failReason}
+                    onChange={e => setFailReason(e.target.value)}
+                    rows={2}
+                    maxLength={500}
+                    placeholder="Lý do (ít nhất 10 ký tự), VD: Đã kiểm tra Merchant Admin, khách chưa thanh toán"
+                    aria-label="Lý do đánh dấu thất bại"
+                    style={{
+                      width: '100%', boxSizing: 'border-box', resize: 'vertical', padding: '8px 10px', borderRadius: 6,
+                      background: 'var(--admin-bg-input)', border: '1px solid var(--admin-border)', color: '#fff',
+                      fontSize: '0.82rem', fontFamily: 'inherit'
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-admin-secondary"
+                      onClick={() => { setFailFormOpen(false); setFailReason(''); }}
+                      disabled={markingFailed}
+                    >
+                      Huỷ
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-admin-primary"
+                      onClick={handleMarkFailed}
+                      disabled={markingFailed || failReason.trim().length < 10}
+                      style={{ background: '#dc2626', borderColor: '#dc2626' }}
+                    >
+                      {markingFailed ? 'Đang xử lý...' : 'Xác nhận thất bại'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)', marginBottom: 6 }}>
                   Lịch sử xử lý {detailLoading && '(đang tải...)'}
@@ -807,6 +884,16 @@ export default function PaymentsAdminPage() {
                 >
                   <RefreshCw size={14} className={reconciling ? 'spin' : ''} />
                   {reconciling ? 'Đang đối soát...' : 'Đối soát với VNPay'}
+                </button>
+              )}
+              {canMarkFailed && !failFormOpen && (
+                <button
+                  type="button"
+                  className="btn-admin-secondary"
+                  onClick={() => setFailFormOpen(true)}
+                  style={{ marginRight: 8, color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.45)' }}
+                >
+                  <X size={14} /> Đánh dấu thất bại
                 </button>
               )}
               <button
