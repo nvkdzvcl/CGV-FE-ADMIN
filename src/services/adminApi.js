@@ -1298,6 +1298,15 @@ export const AdminApi = {
     return await adminFetch(`/api/v1/payments/admin/${paymentId}/reconcile`, { method: 'POST' });
   },
 
+  /** Chuyển tay giao dịch VNPay quá hạn sang thất bại để nhả ghế (khi đối soát tự động không kết luận được). */
+  markPaymentFailed: async (paymentId, reason) => {
+    const res = await adminFetch(`/api/v1/payments/admin/${paymentId}/mark-failed`, {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    });
+    return mapPayment(res);
+  },
+
   /** Hoàn tiền VNPay cho đơn; trả về null nếu đơn không có giao dịch trực tuyến. */
   refundPaymentForBooking: async (bookingId) => {
     const cleanId = AdminApi.extractUuid(bookingId);
