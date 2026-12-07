@@ -61,9 +61,11 @@
 }
 
 /* Charts & 2-Col Layout */
+.dashboard-2col > * { min-width: 0; }
 .dashboard-2col {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  /* minmax(0, …): tên phim dài ở cột phải không được ép cột biểu đồ hẹp lại */
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 24px;
   margin-bottom: 30px;
 }
