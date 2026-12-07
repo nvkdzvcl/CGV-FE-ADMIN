@@ -295,7 +295,7 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
           else if (!genreIds.includes(id)) genreIds.push(id);
         });
         try {
-          await AdminApi.createMovie({
+          const created = await AdminApi.createMovie({
             title: row.title,
             originalTitle: row.originalTitle,
             director: row.director,
@@ -320,7 +320,8 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
             title: row.title,
             success: true,
             error: null,
-            unknownGenres
+            unknownGenres,
+            castErrors: created?.castErrors || []
           };
         } catch (err) {
           return {
@@ -447,6 +448,11 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
                   Chưa gán được thể loại không có trong hệ thống: {unknownGenreNames.join(', ')}. Tạo thể loại trước rồi sửa phim để gán.
                 </div>
               )}
+              {results.filter(r => r.castErrors?.length).slice(0, 5).map(r => (
+                <div key={`cast-${r.lineNumber}`} style={{ color: '#fbbf24', fontSize: '0.8rem', marginTop: 4 }}>
+                  Dòng {r.lineNumber} ({r.title}): đã tạo phim nhưng chưa lưu được diễn viên — {r.castErrors.join('; ')}
+                </div>
+              ))}
               {results.filter(r => !r.success).slice(0, 5).map(r => (
                 <div key={r.lineNumber} style={{ color: '#f87171', fontSize: '0.8rem', marginTop: 4 }}>
                   Dòng {r.lineNumber} ({r.title}): {r.error}

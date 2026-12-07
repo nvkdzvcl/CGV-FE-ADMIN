@@ -38,6 +38,28 @@ function extractYoutubeId(url) {
   return null;
 }
 
+const MAX_URL_LENGTH = 2048;
+const IMAGE_LINK_HINT = 'Có thể đây là link trang web chứ không phải link ảnh: mở ảnh, chuột phải → "Sao chép địa chỉ hình ảnh" rồi dán lại.';
+
+// Thử tải URL như một <img>: link trang web (Wikipedia, bài báo...) sẽ lỗi, link ảnh thật sẽ tải được.
+function checkImageUrl(url, timeoutMs = 10000) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const timer = setTimeout(() => { img.src = ''; resolve(false); }, timeoutMs);
+    img.onload = () => { clearTimeout(timer); resolve(img.naturalWidth > 0); };
+    img.onerror = () => { clearTimeout(timer); resolve(false); };
+    img.src = url;
+  });
+}
+
+function BrokenImageHint() {
+  return (
+    <div role="alert" style={{ marginTop: 6, fontSize: '0.74rem', color: '#f87171', lineHeight: 1.4 }}>
+      ⚠️ Không hiển thị được ảnh từ link này. {IMAGE_LINK_HINT}
+    </div>
+  );
+}
+
 export default function MovieModal({ movie, onClose, onSave }) {
   const isEdit = Boolean(movie);
   const fileInputRef = useRef(null);
@@ -73,6 +95,9 @@ export default function MovieModal({ movie, onClose, onSave }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [brokenUrls, setBrokenUrls] = useState({});
+  const markBroken = (url) => { if (url) setBrokenUrls(prev => (prev[url] ? prev : { ...prev, [url]: true })); };
+  const markLoaded = (url) => { if (url) setBrokenUrls(prev => (prev[url] ? { ...prev, [url]: false } : prev)); };
 
   useEffect(() => {
     AdminApi.getGenres().then(data => {
@@ -188,6 +213,26 @@ export default function MovieModal({ movie, onClose, onSave }) {
     }
     setSubmitting(true);
     try {
+      // Kiểm tra mọi link ảnh trước khi lưu, tránh lưu link trang web hoặc link quá dài (DB sẽ từ chối)
+      const imageLinks = [
+        !selectedFile && { label: 'Poster', url: formData.posterUrl?.trim() },
+        { label: 'Ảnh nền ngang', url: formData.backdropUrl?.trim() },
+        ...[...castList, newCast].map(c => ({ label: `Ảnh đại diện của "${c.actorName?.trim() || 'diễn viên đang nhập'}"`, url: c.avatarUrl?.trim() }))
+      ].filter(x => x && x.url);
+      const tooLong = imageLinks.filter(x => x.url.length > MAX_URL_LENGTH);
+      if (tooLong.length) {
+        setSubmitError(`Link quá dài (tối đa ${MAX_URL_LENGTH} ký tự): ${tooLong.map(x => x.label).join(', ')}.`);
+        return;
+      }
+      setUploadStep('Đang kiểm tra link ảnh...');
+      const checks = await Promise.all(imageLinks.map(async x => ({ ...x, ok: await checkImageUrl(x.url) })));
+      const broken = checks.filter(x => !x.ok);
+      if (broken.length) {
+        broken.forEach(x => markBroken(x.url));
+        setSubmitError(`Không tải được ảnh từ link của: ${broken.map(x => x.label).join(', ')}. ${IMAGE_LINK_HINT}`);
+        return;
+      }
+
       let finalPosterUrl = formData.posterUrl;
 
       if (selectedFile) {
@@ -284,7 +329,9 @@ export default function MovieModal({ movie, onClose, onSave }) {
                     aria-label="Chọn hoặc kéo thả ảnh poster">
                     {posterSrc ? (
                       <>
-                        <img src={posterSrc} alt="Poster" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                        <img src={posterSrc} alt="Poster"
+                          onLoad={(e) => { e.currentTarget.style.display = ''; if (!previewUrl) markLoaded(posterSrc); }}
+                          onError={(e) => { e.currentTarget.style.display = 'none'; if (!previewUrl) markBroken(posterSrc); }} />
                         <span className="poster-overlay">
                           {selectedFile ? <span className="poster-pending">Chờ tải lên</span> : <span>Ảnh hiện tại</span>}
                           <span>Bấm hoặc thả ảnh để đổi</span>
@@ -312,6 +359,7 @@ export default function MovieModal({ movie, onClose, onSave }) {
                       if (selectedFile) handleRemoveFile();
                     }}
                     placeholder="Hoặc dán URL ảnh poster (https://...)" aria-label="URL poster" />
+                  {!selectedFile && brokenUrls[formData.posterUrl] && <BrokenImageHint />}
                 </div>
 
                 <div>
@@ -319,10 +367,13 @@ export default function MovieModal({ movie, onClose, onSave }) {
                   <input type="url" value={formData.backdropUrl}
                     onChange={e => handleChange('backdropUrl', e.target.value)}
                     placeholder="URL ảnh ngang 16:9 (https://...)" aria-label="URL ảnh nền ngang" />
-                  {formData.backdropUrl && (
+                  {formData.backdropUrl && !brokenUrls[formData.backdropUrl] && (
                     <img src={formData.backdropUrl} alt="Xem trước ảnh nền" loading="lazy"
+                      onLoad={() => markLoaded(formData.backdropUrl)}
+                      onError={() => markBroken(formData.backdropUrl)}
                       style={{ marginTop: 6, width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 8 }} />
                   )}
+                  {formData.backdropUrl && brokenUrls[formData.backdropUrl] && <BrokenImageHint />}
                   {!formData.backdropUrl && (
                     <div style={{ marginTop: 6, fontSize: '0.74rem', color: 'var(--admin-text-muted)' }}>
                       Để trống thì trang chủ dùng poster dọc làm ảnh nền.
