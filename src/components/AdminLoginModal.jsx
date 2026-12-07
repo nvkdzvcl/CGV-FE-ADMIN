@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Lock, User, AlertCircle, ArrowRight, Film } from 'lucide-react';
+import { ShieldCheck, Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
 
 export default function AdminLoginModal({ isOpen, onClose, onLoginSuccess }) {
@@ -36,15 +36,8 @@ export default function AdminLoginModal({ isOpen, onClose, onLoginSuccess }) {
     <div className="modal-admin-overlay" style={{ background: 'rgba(5, 7, 12, 0.85)', backdropFilter: 'blur(8px)', zIndex: 9999 }}>
       <div className="modal-admin-window" style={{ maxWidth: 440, padding: 32, border: '1px solid rgba(225, 29, 72, 0.4)', boxShadow: '0 25px 60px rgba(0,0,0,0.85)' }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{
-            width: 56, height: 56, borderRadius: 16, margin: '0 auto 14px',
-            background: 'linear-gradient(135deg, #e11d48, #be123c)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff',
-            boxShadow: '0 8px 24px rgba(225, 29, 72, 0.4)'
-          }}>
-            <Film size={28} />
-          </div>
-          <h2 style={{ color: '#fff', fontSize: '1.4rem', fontWeight: 800, margin: '0 0 6px' }}>CGV Enterprise Admin</h2>
+          <span className="cgv-wordmark cgv-wordmark-lg" style={{ marginBottom: 12 }}>CGV</span>
+          <h2 style={{ color: '#fff', fontSize: '1.25rem', fontWeight: 800, margin: '0 0 6px' }}>Enterprise Admin</h2>
           <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.84rem', margin: 0 }}>
             Đăng nhập hệ thống quản trị rạp chiếu phim CGV
           </p>
