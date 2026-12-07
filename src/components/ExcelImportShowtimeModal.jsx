@@ -12,8 +12,55 @@ const SHOWTIME_HEADER_ALIASES = {
   startTime: ['starttime', 'start', 'giờchiếu', 'bắtđầu', 'giochieu', 'batdau'],
   endTime: ['endtime', 'end', 'kếtthúc', 'ketthuc'],
   basePrice: ['baseprice', 'price', 'giávé', 'giave', 'totalprice', 'giá'],
-  viewingMode: ['viewingmode', 'format', 'địnhdạng', 'dinhdang']
+  viewingMode: ['viewingmode', 'hìnhthức', 'hinhthuc', 'format', 'địnhdạng', 'dinhdang']
 };
+
+const MODE_LABELS = { SUBTITLED: 'Phụ đề', DUBBED: 'Lồng tiếng', VOICEOVER: 'Thuyết minh' };
+const norm = (v) => String(v ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+// Khớp tên chính xác trước; chỉ nhận khớp một phần khi ra đúng 1 kết quả, tránh gán suất chiếu nhầm phim/rạp/phòng
+function findByName(list, name) {
+  const key = norm(name);
+  if (!key) return null;
+  const exact = list.filter(x => norm(x.name ?? x.title) === key);
+  if (exact.length > 0) return exact[0];
+  const partial = list.filter(x => norm(x.name ?? x.title).includes(key));
+  return partial.length === 1 ? partial[0] : null;
+}
+
+// Hình thức chiếu (enum ViewingMode ở BE)
+const MODE_ALIASES = [
+  ['SUBTITLED', ['subtitled', 'phụ đề', 'phu de', 'sub']],
+  ['DUBBED', ['dubbed', 'lồng tiếng', 'long tieng', 'dub']],
+  ['VOICEOVER', ['voiceover', 'thuyết minh', 'thuyet minh']]
+];
+function parseMode(val) {
+  const key = norm(val);
+  return MODE_ALIASES.find(([, aliases]) => aliases.includes(key))?.[0] || null;
+}
+function movieModes(movie) {
+  const list = Array.isArray(movie?.supportedModes) ? movie.supportedModes : String(movie?.supportedModes || '').split(',');
+  const modes = list.map(m => String(m).trim().toUpperCase()).filter(m => MODE_ALIASES.some(([v]) => v === m));
+  return modes.length > 0 ? modes : ['SUBTITLED'];
+}
+
+// Giờ trong Excel có thể là chuỗi "18:00" hoặc số thập phân của ngày (0.75 = 18:00)
+function parseTime(val) {
+  if (val === '' || val == null) return '';
+  if (typeof val === 'number') {
+    const minutes = Math.round((val % 1) * 1440) % 1440;
+    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  }
+  const m = String(val).trim().match(/^(\d{1,2})[:hH.](\d{2})/);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return '';
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
+
+function addMinutes(hhmm, mins) {
+  const [h, m] = hhmm.split(':').map(Number);
+  const total = (h * 60 + m + mins) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
 
 function mapShowtimeHeader(headerKey) {
   if (!headerKey) return null;
@@ -46,7 +93,10 @@ function mapShowtimeHeader(headerKey) {
 
 function parseDateFlexible(val) {
   if (!val) return '';
-  if (val instanceof Date && !isNaN(val)) return val.toISOString().split('T')[0];
+  if (val instanceof Date && !isNaN(val)) {
+    // Excel trả ngày theo giờ máy; toISOString() đổi sang UTC sẽ lùi 1 ngày ở múi giờ VN
+    return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, '0')}-${String(val.getDate()).padStart(2, '0')}`;
+  }
   const str = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
 
@@ -60,7 +110,7 @@ function parseDateFlexible(val) {
     return `${year}-${dmyShortMatch[2].padStart(2, '0')}-${dmyShortMatch[1].padStart(2, '0')}`;
   }
 
-  if (/^\d{5}$/.test(str)) {
+  if (/^\d{5}(\.\d+)?$/.test(str)) {
     const serial = parseInt(str, 10);
     const date = new Date((serial - 25569) * 86400 * 1000);
     if (!isNaN(date.getTime())) return date.toISOString().split('T')[0];
@@ -78,6 +128,7 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
   const [progress, setProgress] = useState(0);
   const [importResult, setImportResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const invalidCount = parsedRows.filter(r => r.errors.length > 0).length;
 
   // Handle File Upload & Parsing (Both XLSX and CSV)
   const handleFileChange = (e) => {
@@ -92,7 +143,7 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
     reader.onload = (evt) => {
       try {
         const data = new Uint8Array(evt.target.result);
-        const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+        const workbook = XLSX.read(data, { type: 'array' });
         const firstSheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[firstSheetName];
         const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
@@ -114,29 +165,48 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
           const mTitle = String(obj.movieTitle ?? '').trim();
           const cName = String(obj.cinemaName ?? '').trim();
           const rName = String(obj.roomName ?? '').trim();
-          const sDate = parseDateFlexible(obj.showDate);
-          const sTime = String(obj.startTime ?? '').trim();
-          const eTime = String(obj.endTime ?? '').trim();
-          const bPrice = Number(String(obj.basePrice ?? '90000').replace(/[^0-9]/g, '')) || 90000;
+          if (!mTitle && !cName && !rName) continue; // dòng trống
 
-          if (mTitle && (sDate || sTime)) {
-            // Match with loaded catalog
-            const matchedMovie = movies.find(m => m.title.toLowerCase().includes(mTitle.toLowerCase())) || movies[0];
-            const matchedCinema = cinemas.find(c => c.name.toLowerCase().includes(cName.toLowerCase())) || cinemas[0];
-            const matchedRoom = matchedCinema?.rooms?.find(r => r.name.toLowerCase().includes(rName.toLowerCase())) || matchedCinema?.rooms?.[0];
+          const errors = [];
+          const movie = findByName(movies, mTitle);
+          const cinema = findByName(cinemas, cName);
+          const room = cinema ? findByName(cinema.rooms || [], rName) : null;
+          if (!movie) errors.push(`Không tìm thấy phim "${mTitle}"`);
+          if (!cinema) errors.push(`Không tìm thấy rạp "${cName}"`);
+          else if (!room) errors.push(`Rạp không có phòng "${rName}"`);
 
-            rows.push({
-              movieTitle: matchedMovie ? matchedMovie.title : mTitle,
-              movieId: matchedMovie?.id || '21000000-0000-0000-0000-000000000001',
-              cinemaName: matchedCinema ? matchedCinema.name : cName,
-              roomName: matchedRoom ? matchedRoom.name : rName,
-              roomId: matchedRoom?.id || '23000000-0000-0000-0000-000000000001',
-              date: sDate || new Date().toISOString().split('T')[0],
-              startTime: sTime || '18:00',
-              endTime: eTime || '20:30',
-              basePrice: bPrice > 0 ? bPrice : 90000
-            });
+          const date = parseDateFlexible(obj.showDate);
+          const startTime = parseTime(obj.startTime);
+          if (!date) errors.push('Ngày chiếu không hợp lệ');
+          if (!startTime) errors.push('Giờ bắt đầu không hợp lệ');
+          const duration = Number(movie?.duration || movie?.durationMinutes) || 120;
+          // Trống giờ kết thúc: thời lượng phim + 15 phút dọn phòng
+          const endTime = parseTime(obj.endTime) || (startTime ? addMinutes(startTime, duration + 15) : '');
+
+          const modes = movieModes(movie);
+          const rawMode = String(obj.viewingMode ?? '').trim();
+          // File mẫu cũ ghi 2D/3D ở cột này: đó là định dạng phòng, bỏ qua và dùng hình thức đầu tiên của phim
+          const askedMode = parseMode(rawMode);
+          if (askedMode && movie && !modes.includes(askedMode)) {
+            errors.push(`Phim không có hình thức "${rawMode}"`);
           }
+
+          const price = Number(String(obj.basePrice ?? '').replace(/[^0-9]/g, ''));
+          rows.push({
+            lineNumber: i + 2,
+            movieTitle: movie ? movie.title : mTitle,
+            movieId: movie?.id,
+            cinemaName: cinema ? cinema.name : cName,
+            roomName: room ? room.name : rName,
+            roomId: room?.id,
+            format: room?.format || '2D',
+            viewingMode: askedMode || modes[0],
+            date,
+            startTime,
+            endTime,
+            basePrice: price > 0 ? price : 90000,
+            errors
+          });
         }
 
         if (rows.length === 0) {
@@ -154,34 +224,38 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
 
   // Execute Batch Import
   const handleStartImport = async () => {
-    if (parsedRows.length === 0) return;
+    if (parsedRows.every(r => r.errors.length > 0)) return;
     setImporting(true);
     setProgress(0);
 
+    const validRows = parsedRows.filter(r => r.errors.length === 0);
     let successCount = 0;
-    let failCount = 0;
+    const failures = [];
 
-    for (let i = 0; i < parsedRows.length; i++) {
-      const st = parsedRows[i];
+    for (let i = 0; i < validRows.length; i++) {
+      const st = validRows[i];
       try {
-        const startIso = new Date(`${st.date}T${st.startTime}:00+07:00`).toISOString();
-        const endIso = new Date(`${st.date}T${st.endTime}:00+07:00`).toISOString();
+        const start = new Date(`${st.date}T${st.startTime}:00+07:00`);
+        const end = new Date(`${st.date}T${st.endTime}:00+07:00`);
+        // Suất chiếu qua nửa đêm (23:00 → 01:10) kết thúc vào ngày hôm sau
+        if (end <= start) end.setDate(end.getDate() + 1);
 
         await AdminApi.createShowtime({
           movieId: st.movieId,
           roomId: st.roomId,
           showDate: st.date,
-          startTime: startIso,
-          endTime: endIso,
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
           basePrice: st.basePrice,
-          status: 'SCHEDULED'
+          format: st.format,
+          viewingMode: st.viewingMode
         });
         successCount++;
       } catch (err) {
-        failCount++;
+        failures.push({ lineNumber: st.lineNumber, message: err?.message || 'Lỗi không xác định' });
       }
 
-      const pct = Math.min(100, Math.round(((i + 1) / parsedRows.length) * 100));
+      const pct = Math.min(100, Math.round(((i + 1) / validRows.length) * 100));
       setProgress(pct);
     }
 
@@ -189,7 +263,9 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
     setImportResult({
       total: parsedRows.length,
       success: successCount,
-      failed: failCount
+      failed: failures.length,
+      skipped: parsedRows.length - validRows.length,
+      failures
     });
 
     if (onImportDone) onImportDone();
@@ -217,7 +293,7 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
             <div>
               <div style={{ color: '#fff', fontWeight: 600, fontSize: '0.9rem' }}>File mẫu lịch chiếu:</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)', marginTop: 2 }}>
-                Các cột: movieTitle, cinemaName, roomName, showDate, startTime, endTime, totalPrice
+                Các cột: movieTitle, cinemaName, roomName, showDate, startTime, endTime (trống = tự tính), basePrice, viewingMode (Phụ đề / Lồng tiếng / Thuyết minh)
               </div>
             </div>
             <button
@@ -269,7 +345,9 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
                 <span style={{ fontSize: '0.85rem', color: '#fff', fontWeight: 600 }}>
                   Đã đọc {parsedRows.length} suất chiếu:
                 </span>
-                <span className="status-pill success">Đã map Rạp & Phim</span>
+                {invalidCount > 0
+                  ? <span className="status-pill warning">{invalidCount} dòng lỗi sẽ bị bỏ qua</span>
+                  : <span className="status-pill success">Đã map Rạp & Phim</span>}
               </div>
 
               <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--admin-border)', borderRadius: 8 }}>
@@ -280,16 +358,23 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
                       <th>Cụm Rạp & Phòng</th>
                       <th>Ngày</th>
                       <th>Khung giờ</th>
+                      <th>Hình thức</th>
                       <th>Giá vé</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {parsedRows.slice(0, 10).map((r, idx) => (
-                      <tr key={idx}>
-                        <td><strong style={{ color: '#fff' }}>{r.movieTitle}</strong></td>
+                    {[...parsedRows].sort((a, b) => b.errors.length - a.errors.length).slice(0, 50).map(r => (
+                      <tr key={r.lineNumber} style={r.errors.length > 0 ? { background: 'rgba(239,68,68,0.08)' } : undefined}>
+                        <td>
+                          <strong style={{ color: '#fff' }}>{r.movieTitle}</strong>
+                          {r.errors.length > 0 && (
+                            <div style={{ color: '#f87171', fontSize: '0.72rem' }}>Dòng {r.lineNumber}: {r.errors.join('; ')}</div>
+                          )}
+                        </td>
                         <td>{r.cinemaName} • {r.roomName}</td>
                         <td>{r.date}</td>
                         <td>{r.startTime} — {r.endTime}</td>
+                        <td>{MODE_LABELS[r.viewingMode] || r.viewingMode} • {r.format}</td>
                         <td>{r.basePrice.toLocaleString('vi-VN')}đ</td>
                       </tr>
                     ))}
@@ -321,7 +406,10 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
                 <CheckCircle size={20} />
                 Đã hoàn tất nạp lịch chiếu vào Catalog!
               </div>
-              <div>Tổng: <strong>{importResult.total}</strong> | Thành công: <strong>{importResult.success}</strong> | Thất bại: <strong>{importResult.failed}</strong></div>
+              <div>Tổng: <strong>{importResult.total}</strong> | Thành công: <strong>{importResult.success}</strong> | Thất bại: <strong>{importResult.failed}</strong> | Bỏ qua do lỗi dữ liệu: <strong>{importResult.skipped}</strong></div>
+              {importResult.failures.slice(0, 5).map(f => (
+                <div key={f.lineNumber} style={{ color: '#f87171', fontSize: '0.8rem', marginTop: 4 }}>Dòng {f.lineNumber}: {f.message}</div>
+              ))}
             </div>
           )}
         </div>
@@ -333,11 +421,11 @@ export default function ExcelImportShowtimeModal({ onClose, onImportDone, movies
           {parsedRows.length > 0 && !importResult && (
             <button
               className="btn-admin-primary"
-              disabled={importing}
+              disabled={importing || invalidCount === parsedRows.length}
               onClick={handleStartImport}
             >
               <Check size={16} />
-              {importing ? `Đang nạp (${progress}%)...` : `Nạp ${parsedRows.length} Suất Chiếu`}
+              {importing ? `Đang nạp (${progress}%)...` : `Nạp ${parsedRows.length - invalidCount} Suất Chiếu`}
             </button>
           )}
         </div>

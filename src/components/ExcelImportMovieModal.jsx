@@ -18,6 +18,8 @@ const HEADER_ALIASES = {
   country: ['country', 'quốcgia', 'quocgia', 'nation'],
   isFeatured: ['isfeatured', 'is_featured', 'nổibật', 'noibat', 'featured'],
   posterUrl: ['posterurl', 'poster_url', 'poster'],
+  backdropUrl: ['backdropurl', 'backdrop_url', 'backdrop', 'ảnhnền', 'anhnen', 'banner'],
+  supportedModes: ['supportedmodes', 'supported_modes', 'hìnhthức', 'hinhthuc'],
   trailerYoutubeUrl: ['traileryoutubeurl', 'trailer_youtube_url', 'trailer', 'youtube'],
   synopsis: ['synopsis', 'tómtắt', 'tomtat', 'môtả', 'mota', 'nộidung', 'noidung'],
   cast_names: ['cast_names', 'castnames', 'cast', 'diễnviên', 'dienvien'],
@@ -60,7 +62,10 @@ function mapHeaderToField(headerKey) {
 // Xử lý linh hoạt mọi định dạng ngày: YYYY-MM-DD, DD/MM/YYYY, DD/MM/YY (như 15/10/26), Excel Serial Number, Date Object
 function parseDateFlexible(val) {
   if (!val) return '';
-  if (val instanceof Date && !isNaN(val)) return val.toISOString().split('T')[0];
+  if (val instanceof Date && !isNaN(val)) {
+    // Excel trả ngày theo giờ máy; toISOString() đổi sang UTC sẽ lùi 1 ngày ở múi giờ VN
+    return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, '0')}-${String(val.getDate()).padStart(2, '0')}`;
+  }
   const str = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
 
@@ -93,7 +98,7 @@ function normalizeStatus(val) {
   const s = String(val || '').trim().toUpperCase();
   if (s.includes('NOW') || s.includes('ĐANG') || s.includes('DANG')) return 'NOW_SHOWING';
   if (s.includes('SOON') || s.includes('SẮP') || s.includes('SAP')) return 'COMING_SOON';
-  if (s.includes('END') || s.includes('NGỪNG') || s.includes('NGUNG')) return 'END_SHOWING';
+  if (s.includes('END') || s.includes('NGỪNG') || s.includes('NGUNG')) return 'ENDED';
   return 'NOW_SHOWING';
 }
 
@@ -112,6 +117,34 @@ function normalizeAge(val) {
 function normalizeFeatured(val) {
   const s = String(val || '').trim().toUpperCase();
   return s === 'CÓ' || s === 'TRUE' || s === '1' || s === 'YES';
+}
+
+// Hình thức chiếu của phim (enum ViewingMode ở BE). Nhận "Phụ đề, Lồng tiếng" hoặc "SUBTITLED,DUBBED"
+const MODE_ALIASES = [
+  ['SUBTITLED', ['SUBTITLED', 'PHỤ ĐỀ', 'PHU DE', 'SUB']],
+  ['DUBBED', ['DUBBED', 'LỒNG TIẾNG', 'LONG TIENG', 'DUB']],
+  ['VOICEOVER', ['VOICEOVER', 'THUYẾT MINH', 'THUYET MINH']]
+];
+function normalizeModes(val) {
+  const modes = [];
+  String(val || '').split(/[,;]/).forEach(part => {
+    const s = part.normalize('NFC').trim().toUpperCase();
+    const hit = MODE_ALIASES.find(([, aliases]) => aliases.includes(s));
+    if (hit && !modes.includes(hit[0])) modes.push(hit[0]);
+  });
+  return modes.length > 0 ? modes : ['SUBTITLED'];
+}
+
+// Vai trò diễn viên phải thuộc enum RoleType ở BE, sai thì API gán diễn viên báo lỗi
+const CAST_ROLE_VALUES = ['DIRECTOR', 'LEAD', 'SUPPORTING', 'CAMEO', 'ACTOR', 'ACTRESS', 'PRODUCER', 'WRITER', 'COMPOSER'];
+function normalizeCastRole(val) {
+  const s = String(val || '').trim().toUpperCase();
+  return CAST_ROLE_VALUES.includes(s) ? s : 'ACTOR';
+}
+
+// So khớp tên thể loại không phân biệt hoa thường / khoảng trắng / cách gõ dấu
+function normalizeGenreName(name) {
+  return String(name || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 // Phân tích dữ liệu & Kiểm tra tính hợp lệ trong RAM (Hỗ trợ cả XLSX và CSV)
@@ -164,6 +197,8 @@ function parseAndValidateMovieRows(rawRows) {
       showingStatus: normalizeStatus(obj.showingStatus),
       releaseDate: releaseDate || new Date().toISOString().split('T')[0],
       posterUrl: String(obj.posterUrl ?? '').trim(),
+      backdropUrl: String(obj.backdropUrl ?? '').trim(),
+      supportedModes: normalizeModes(obj.supportedModes),
       trailerYoutubeUrl: String(obj.trailerYoutubeUrl ?? '').trim(),
       synopsis: String(obj.synopsis ?? '').trim(),
       language: String(obj.language ?? 'Tiếng Việt').trim(),
@@ -172,7 +207,7 @@ function parseAndValidateMovieRows(rawRows) {
       status: 'ACTIVE',
       cast: (obj.cast_names || obj.cast) ? String(obj.cast_names || obj.cast).split(';').map((name, idx) => ({
         actorName: name.trim(),
-        role: String(obj.cast_roles || '').split(';')[idx]?.trim() || 'ACTOR',
+        role: normalizeCastRole(String(obj.cast_roles || '').split(';')[idx]),
         displayOrder: idx + 1
       })).filter(c => c.actorName) : [],
       genreNames: obj.genreNames ? String(obj.genreNames).split(',').map(g => g.trim()).filter(Boolean) : [],
@@ -236,12 +271,29 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
     setProgress(0);
     setResults(null);
 
+    // Cột "thể loại" chứa tên; API gán thể loại cần id nên tra một lần trước khi nạp
+    const genreIdByName = new Map();
+    try {
+      (await AdminApi.getGenres()).forEach(g => {
+        if (g?.name && g?.id != null) genreIdByName.set(normalizeGenreName(g.name), g.id);
+      });
+    } catch {
+      // không tải được danh sách thể loại: vẫn nạp phim, báo thể loại chưa gán ở kết quả
+    }
+
     const rowResults = [];
     const CHUNK_SIZE = 10; // Xử lý 10 bản ghi song song theo lô để tối ưu tốc độ
 
     for (let i = 0; i < validRows.length; i += CHUNK_SIZE) {
       const chunk = validRows.slice(i, i + CHUNK_SIZE);
       const chunkPromises = chunk.map(async (row) => {
+        const genreIds = [];
+        const unknownGenres = [];
+        row.genreNames.forEach(name => {
+          const id = genreIdByName.get(normalizeGenreName(name));
+          if (id == null) unknownGenres.push(name);
+          else if (!genreIds.includes(id)) genreIds.push(id);
+        });
         try {
           await AdminApi.createMovie({
             title: row.title,
@@ -252,6 +304,8 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
             showingStatus: row.showingStatus,
             releaseDate: row.releaseDate,
             posterUrl: row.posterUrl,
+            backdropUrl: row.backdropUrl,
+            supportedModes: row.supportedModes,
             trailerYoutubeUrl: row.trailerYoutubeUrl,
             synopsis: row.synopsis,
             language: row.language,
@@ -259,13 +313,14 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
             isFeatured: row.isFeatured,
             status: row.status,
             cast: row.cast,
-            genreNames: row.genreNames
+            genreIds
           });
           return {
             lineNumber: row.lineNumber,
             title: row.title,
             success: true,
-            error: null
+            error: null,
+            unknownGenres
           };
         } catch (err) {
           return {
@@ -305,6 +360,7 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
 
   const dbSuccessCount = results?.filter(r => r.success).length || 0;
   const dbFailCount = results?.filter(r => !r.success).length || 0;
+  const unknownGenreNames = [...new Set((results || []).flatMap(r => r.unknownGenres || []))];
 
   return (
     <div className="modal-admin-overlay" onClick={onClose}>
@@ -386,6 +442,16 @@ export default function ExcelImportMovieModal({ onClose, onImportComplete }) {
                   (Đã tự động bypass {invalidRows.length} dòng lỗi từ file trước khi ghi xuống DB)
                 </div>
               )}
+              {unknownGenreNames.length > 0 && (
+                <div style={{ color: '#fbbf24', fontSize: '0.8rem', marginTop: 4 }}>
+                  Chưa gán được thể loại không có trong hệ thống: {unknownGenreNames.join(', ')}. Tạo thể loại trước rồi sửa phim để gán.
+                </div>
+              )}
+              {results.filter(r => !r.success).slice(0, 5).map(r => (
+                <div key={r.lineNumber} style={{ color: '#f87171', fontSize: '0.8rem', marginTop: 4 }}>
+                  Dòng {r.lineNumber} ({r.title}): {r.error}
+                </div>
+              ))}
             </div>
           )}
 

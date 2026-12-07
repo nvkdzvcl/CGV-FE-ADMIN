@@ -12,6 +12,19 @@ const AGE_RATING_CONFIG = {
   T18: { label: 'T18 - 18+', color: '#ef4444', bg: 'rgba(239,68,68,0.15)', desc: 'Khán giả từ đủ 18 tuổi trở lên (Cấm < 18)' }
 };
 
+// Hình thức chiếu (enum ViewingMode ở BE); suất chiếu chỉ được chọn trong các hình thức phim có
+const VIEWING_MODES = [
+  { value: 'SUBTITLED', label: 'Phụ đề' },
+  { value: 'DUBBED', label: 'Lồng tiếng' },
+  { value: 'VOICEOVER', label: 'Thuyết minh' }
+];
+function movieModes(movie) {
+  const list = Array.isArray(movie?.supportedModes) ? movie.supportedModes : String(movie?.supportedModes || '').split(',');
+  const values = list.map(m => String(m).trim().toUpperCase());
+  const modes = VIEWING_MODES.filter(m => values.includes(m.value));
+  return modes.length > 0 ? modes : [VIEWING_MODES[0]];
+}
+
 const SLOT_PERIODS = [
   { key: 'morning', label: 'Sáng', from: '00:00', to: '12:00' },
   { key: 'afternoon', label: 'Chiều', from: '12:00', to: '17:00' },
@@ -38,6 +51,7 @@ export default function ShowtimeModal({
   const [date, setDate] = useState(vietnamToday);
   const [requestedStartTime, setStartTime] = useState('');
   const [basePrice, setBasePrice] = useState(90000);
+  const [requestedMode, setViewingMode] = useState('');
   const [conflictError, setConflictError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -81,6 +95,8 @@ export default function ShowtimeModal({
     .filter(st => String(st.roomId) === String(roomId) && st.date === date && st.status !== 'CANCELLED')
     .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime))), [existingShowtimes, roomId, date]);
   const endTime = startTime ? endTimeFor(startTime, duration) : '';
+  const modeOptions = movieModes(selectedMovie);
+  const viewingMode = modeOptions.some(m => m.value === requestedMode) ? requestedMode : modeOptions[0].value;
 
   // Fetch rooms whenever cinemaId changes
   useEffect(() => {
@@ -167,7 +183,7 @@ export default function ShowtimeModal({
       endTime: endIso,
       basePrice: Number(basePrice),
       status: 'SCHEDULED', // Valid backend enum: SCHEDULED, CANCELLED, COMPLETED
-      viewingMode: selectedMovie.supportedModes?.includes('DUBBED') && !selectedMovie.supportedModes.includes('SUBTITLED') ? 'DUBBED' : 'SUBTITLED',
+      viewingMode,
       format: room?.format || '2D',
       movieTitle: selectedMovie?.title || 'Phim CGV',
       cinemaName: selectedCinema?.name || 'CGV Cinema',
@@ -468,6 +484,12 @@ export default function ShowtimeModal({
                 <label>Giá vé sàn (base_price VND) *</label>
                 <input type="number" required step="5000" min="45000" value={basePrice}
                   onChange={e => setBasePrice(e.target.value)} />
+              </div>
+              <div className="form-field">
+                <label>Hình thức chiếu *</label>
+                <select value={viewingMode} onChange={e => setViewingMode(e.target.value)}>
+                  {modeOptions.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                </select>
               </div>
             </div>
 
