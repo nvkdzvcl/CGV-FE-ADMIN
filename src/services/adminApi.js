@@ -697,7 +697,7 @@ export const AdminApi = {
 
   // ─── CINEMAS & ROOMS ───
   getCinemas: async () => {
-    const res = await adminFetch('/api/v1/catalogs/cinemas?page=0&size=100', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
+    const res = await adminFetch('/api/v1/catalogs/cinemas?page=0&size=200', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
     const list = Array.isArray(res) ? res : (res?.data || []);
     const results = await Promise.all(list.map(async c => {
       try {
@@ -756,7 +756,7 @@ export const AdminApi = {
   },
 
   getRegions: async () => {
-    const res = await adminFetch('/api/v1/catalogs/regions', {}, []);
+    const res = await adminFetch('/api/v1/catalogs/regions?page=0&size=100', {}, []);
     return Array.isArray(res) ? res : (res?.data || []);
   },
 
