@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { AdminApi, bookingStatusInfo } from '../services/adminApi';
 import { exportDashboardReport } from '../services/exportExcel';
+import RevenueChart from '../components/RevenueChart';
 
 const formatVnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} đ`;
 
@@ -102,7 +103,12 @@ export default function DashboardPage() {
   const occupancyPct = stats.occupancySeats?.total
     ? (stats.occupancySeats.sold / stats.occupancySeats.total) * 100
     : null;
-  const weekMax = Math.max(1, ...weekAmounts);
+  // Backend mới trả 60 ngày (đồng); bản cũ chỉ có 7 ngày (weeklyRevenue) thì dùng tạm, không có số vé
+  const dailyPoints = stats.dailyRevenue?.length
+    ? stats.dailyRevenue
+    : (stats.weeklyRevenue || []).map(w => ({
+        date: w.date, day: w.day, amount: Number(w.amount || 0), bookings: Number(w.count || 0), tickets: null
+      }));
 
   const handleExportReport = async () => {
     setExportError('');
@@ -219,38 +225,8 @@ export default function DashboardPage() {
 
       {/* 2-Column: Revenue Chart + Top Movies */}
       <div className="dashboard-2col">
-        {/* Weekly Revenue Bar Graph */}
-        <div className="chart-card">
-          <div className="chart-card-header">
-            <div>
-              <h3 style={{ fontSize: '1.1rem', color: '#fff' }}>Doanh Thu 7 Ngày Gần Nhất</h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
-                Đồng bộ trực tiếp từ Database PostgreSQL của BookingService
-              </p>
-            </div>
-            <span className="status-pill success">API Live Analytics</span>
-          </div>
-
-          <div className="revenue-bars">
-            {stats.weeklyRevenue?.map((item, idx) => {
-              const amt = Number(item.amount || 0);
-              const pct = amt > 0 ? Math.max(4, (amt / weekMax) * 100) : 0;
-              return (
-                <div key={idx} className="bar-col">
-                  <span className="bar-amount">
-                    {item.amount > 0 ? formatCompactVnd(item.amount) : '0'}
-                  </span>
-                  <div
-                    className="bar-fill"
-                    style={{ height: `${pct}%` }}
-                    title={`Doanh thu: ${Number(item.amount || 0).toLocaleString('vi-VN')} đ (${item.count || 0} đơn)`}
-                  />
-                  <span className="bar-day">{item.day}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        {/* Doanh thu theo ngày: 7 ngày dạng cột / 30 ngày dạng vùng */}
+        <RevenueChart daily={dailyPoints} />
 
         {/* Top Grossing Movies */}
         <div className="chart-card">
