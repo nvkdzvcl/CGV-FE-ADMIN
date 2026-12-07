@@ -875,6 +875,14 @@ function RoomModal({ room, cinemaId, onClose, onSave }) {
   );
 }
 
+// Danh sách nút trang rút gọn: luôn có trang đầu/cuối và 1 trang mỗi bên trang hiện tại.
+function getPageItems(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  if (current <= 4) return [1, 2, 3, 4, 5, 'gap-r', total];
+  if (current >= total - 3) return [1, 'gap-l', total - 4, total - 3, total - 2, total - 1, total];
+  return [1, 'gap-l', current - 1, current, current + 1, 'gap-r', total];
+}
+
 export default function CinemasAdminPage() {
   const [cinemas, setCinemas] = useState([]);
   const [selectedCinema, setSelectedCinema] = useState(null);
@@ -1226,77 +1234,49 @@ export default function CinemasAdminPage() {
             ))}
           </div>
 
-          {/* Pagination Controls */}
+          {/* Pagination Controls: rút gọn (1 … 8 9 10 … 18) để không tràn khỏi cột hẹp */}
           {totalPages > 1 && (
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '10px 14px',
-              borderTop: '1px solid var(--admin-border)',
-              background: 'rgba(255,255,255,0.02)',
-              fontSize: '0.78rem',
-              color: 'var(--admin-text-secondary)'
-            }}>
-              <span>Trang {currentPage} / {totalPages}</span>
-              <div style={{ display: 'flex', gap: 4 }}>
+            <div className="cinema-pager">
+              <div className="cinema-pager-btns">
                 <button
                   type="button"
+                  className="cinema-pager-btn"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  style={{
-                    padding: '4px 8px',
-                    borderRadius: 4,
-                    background: 'var(--admin-bg-input, #1e293b)',
-                    border: '1px solid var(--admin-border, #334155)',
-                    color: currentPage <= 1 ? '#475569' : '#cbd5e1',
-                    cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 2
-                  }}
+                  aria-label="Trang trước"
+                  title="Trang trước"
                 >
-                  <ChevronLeft size={13} /> Trước
+                  <ChevronLeft size={15} />
                 </button>
-
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setCurrentPage(p)}
-                    style={{
-                      padding: '4px 8px',
-                      borderRadius: 4,
-                      background: currentPage === p ? 'var(--admin-primary, #e11d48)' : 'var(--admin-bg-input, #1e293b)',
-                      border: '1px solid ' + (currentPage === p ? 'var(--admin-primary, #e11d48)' : 'var(--admin-border, #334155)'),
-                      color: '#fff',
-                      fontWeight: currentPage === p ? 700 : 400,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {p}
-                  </button>
+                {getPageItems(currentPage, totalPages).map((p, i) => (
+                  typeof p === 'number' ? (
+                    <button
+                      key={p}
+                      type="button"
+                      className={'cinema-pager-btn' + (p === currentPage ? ' is-active' : '')}
+                      onClick={() => setCurrentPage(p)}
+                      aria-current={p === currentPage ? 'page' : undefined}
+                    >
+                      {p}
+                    </button>
+                  ) : (
+                    <span key={p + i} className="cinema-pager-gap">…</span>
+                  )
                 ))}
-
                 <button
                   type="button"
+                  className="cinema-pager-btn"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  style={{
-                    padding: '4px 8px',
-                    borderRadius: 4,
-                    background: 'var(--admin-bg-input, #1e293b)',
-                    border: '1px solid var(--admin-border, #334155)',
-                    color: currentPage >= totalPages ? '#475569' : '#cbd5e1',
-                    cursor: currentPage >= totalPages ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 2
-                  }}
+                  aria-label="Trang sau"
+                  title="Trang sau"
                 >
-                  Sau <ChevronRight size={13} />
+                  <ChevronRight size={15} />
                 </button>
               </div>
+              <span className="cinema-pager-info">
+                Hiển thị {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredCinemas.length)} trong {filteredCinemas.length} rạp
+              </span>
             </div>
           )}
         </div>
