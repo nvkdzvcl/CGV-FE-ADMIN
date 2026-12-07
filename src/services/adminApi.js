@@ -341,7 +341,7 @@ export const AdminApi = {
       const todayVn = vietnamToday();
       const [statsRes, moviesRes, showtimesRes] = await Promise.allSettled([
         adminFetch('/api/v1/bookings/admin/statistics', {}, null),
-        adminFetch('/api/v1/catalogs/movies?page=0&size=50', {}, []),
+        adminFetch('/api/v1/catalogs/movies?page=0&size=200', {}, []),
         adminFetch(`/api/v1/catalogs/showtimes?page=0&size=500&showDate=${todayVn}`, {}, [])
       ]);
 
@@ -465,7 +465,7 @@ export const AdminApi = {
 
   // ─── MOVIES MANAGEMENT ───
   getMovies: async () => {
-    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=50&sort=releaseDate,desc', {}, ADMIN_MOCK_ENABLED ? INITIAL_MOVIES : null);
+    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=200&sort=releaseDate,desc', {}, ADMIN_MOCK_ENABLED ? INITIAL_MOVIES : null);
     const list = Array.isArray(res) ? res : (res?.data || []);
     return list.map(m => ({
       id: m.id,
