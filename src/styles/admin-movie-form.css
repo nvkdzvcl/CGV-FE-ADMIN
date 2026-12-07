@@ -1,6 +1,7 @@
 /* Modal thêm/sửa phim: 2 cột (media bên trái, thông tin bên phải) + danh sách diễn viên */
 
-.movie-form-window {
+/* Ghép với .modal-admin-window để thắng max-width: 620px chung (admin-modals.css nạp sau file này) */
+.modal-admin-window.movie-form-window {
   width: min(1180px, 96vw);
   max-width: none;
   max-height: 94vh;

@@ -1,6 +1,7 @@
 /* Cổng soát vé QR: khu quét bên trái, kết quả + lịch sử ca trực bên phải */
 
-.qr-window {
+/* Ghép với .modal-admin-window để thắng max-width: 620px chung (admin-modals.css nạp sau file này) */
+.modal-admin-window.qr-window {
   width: min(1120px, 96vw);
   max-width: none;
   max-height: 94vh;
