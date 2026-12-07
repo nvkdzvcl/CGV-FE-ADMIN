@@ -28,7 +28,7 @@ export default function MoviesAdminPage() {
 
   const showNotice = (type, message) => {
     setNotification({ type, message });
-    setTimeout(() => setNotification(null), 4000);
+    setTimeout(() => setNotification(null), type === 'error' ? 10000 : 4000);
   };
 
   const loadMovies = async () => {
@@ -144,11 +144,15 @@ export default function MoviesAdminPage() {
 
   const handleSaveMovie = async (savedData) => {
     try {
-      if (editingMovie) {
-        await AdminApi.updateMovie(editingMovie.id, savedData);
+      const result = editingMovie
+        ? await AdminApi.updateMovie(editingMovie.id, savedData)
+        : await AdminApi.createMovie(savedData);
+      const castErrors = result?.castErrors || [];
+      if (castErrors.length) {
+        showNotice('error', `Đã lưu phim "${savedData.title}" nhưng ${castErrors.length} diễn viên chưa lưu được — ${castErrors.join('; ')}`);
+      } else if (editingMovie) {
         showNotice('success', `Đã cập nhật phim "${savedData.title}" thành công.`);
       } else {
-        await AdminApi.createMovie(savedData);
         showNotice('success', `Đã thêm phim mới "${savedData.title}" vào catalog thành công.`);
       }
       loadMovies();

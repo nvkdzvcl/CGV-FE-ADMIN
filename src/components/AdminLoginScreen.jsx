@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Film, Shield, Lock, User, AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Shield, Lock, User, AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { AdminApi } from '../services/adminApi';
 
 export default function AdminLoginScreen({ onLoginSuccess }) {
@@ -56,17 +56,9 @@ export default function AdminLoginScreen({ onLoginSuccess }) {
       }}>
         {/* Brand Header */}
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <div style={{
-            width: 60, height: 60, borderRadius: 16,
-            background: 'linear-gradient(135deg, var(--admin-primary), #9f1239)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 8px 24px rgba(225, 29, 72, 0.4)',
-            marginBottom: 16
-          }}>
-            <Film size={32} color="#fff" />
-          </div>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em', margin: 0 }}>
-            CGV Enterprise Portal
+          <span className="cgv-wordmark cgv-wordmark-lg" style={{ marginBottom: 12 }}>CGV</span>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em', margin: 0 }}>
+            Enterprise Portal
           </h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--admin-text-muted)', marginTop: 6 }}>
             Hệ thống Quản Trị Phân Quyền & Vận Hành Cụm Rạp

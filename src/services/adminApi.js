@@ -525,7 +525,8 @@ export const AdminApi = {
         }).catch(() => {});
       }
     }
-    // Gán diễn viên nếu có
+    // Gán diễn viên nếu có (gom lỗi để báo cho người dùng thay vì nuốt im lặng)
+    const castErrors = [];
     if (created?.id && Array.isArray(movieData.cast) && movieData.cast.length > 0) {
       for (let i = 0; i < movieData.cast.length; i++) {
         const c = movieData.cast[i];
@@ -540,7 +541,7 @@ export const AdminApi = {
             avatarUrl: c.avatarUrl?.trim() || '',
             displayOrder: Number(c.displayOrder || i + 1)
           })
-        }).catch(err => console.warn('Failed to add cast on movie create:', err));
+        }).catch(err => castErrors.push(`${c.actorName.trim()}: ${err.message}`));
       }
     }
     realtime.emit(REALTIME_EVENTS.MOVIE_STATUS_CHANGED, {
@@ -548,7 +549,7 @@ export const AdminApi = {
       showingStatus: payload.showingStatus,
       title: payload.title
     });
-    return created;
+    return created && typeof created === 'object' ? { ...created, castErrors } : { data: created, castErrors };
   },
 
   updateMovie: async (movieId, movieData) => {
@@ -575,6 +576,7 @@ export const AdminApi = {
       body: JSON.stringify(payload)
     });
     // ─── ĐỒNG BỘ DIỄN VIÊN KHI CẬP NHẬT PHIM ───
+    const castErrors = [];
     if (Array.isArray(movieData.cast)) {
       try {
         const existingCasts = await AdminApi.getMovieCast(movieId).catch(() => []);
@@ -583,7 +585,7 @@ export const AdminApi = {
         // 1. Xóa các diễn viên đã bị gỡ bỏ
         for (const old of existingCasts) {
           if (!newCastIds.has(old.id)) {
-            await AdminApi.removeCastMember(old.id).catch(err => console.warn('Delete cast error:', err));
+            await AdminApi.removeCastMember(old.id).catch(err => castErrors.push(`Xóa ${old.actorName}: ${err.message}`));
           }
         }
 
@@ -601,13 +603,13 @@ export const AdminApi = {
           };
 
           if (c.id && !String(c.id).startsWith('temp-')) {
-            await AdminApi.updateCastMember(c.id, castPayload).catch(err => console.warn('Update cast error:', err));
+            await AdminApi.updateCastMember(c.id, castPayload).catch(err => castErrors.push(`${castPayload.actorName}: ${err.message}`));
           } else {
-            await AdminApi.addCastMember(movieId, castPayload).catch(err => console.warn('Add cast error:', err));
+            await AdminApi.addCastMember(movieId, castPayload).catch(err => castErrors.push(`${castPayload.actorName}: ${err.message}`));
           }
         }
       } catch (castErr) {
-        console.warn('[updateMovie] Cast sync warning:', castErr);
+        castErrors.push(castErr.message || String(castErr));
       }
     }
 
@@ -616,7 +618,7 @@ export const AdminApi = {
       showingStatus: updated.showingStatus,
       title: payload.title
     });
-    return updated;
+    return updated && typeof updated === 'object' ? { ...updated, castErrors } : { data: updated, castErrors };
   },
 
   updateMovieShowingStatus: async (movieId, showingStatus, title = '') => {
@@ -695,7 +697,7 @@ export const AdminApi = {
 
   // ─── CINEMAS & ROOMS ───
   getCinemas: async () => {
-    const res = await adminFetch('/api/v1/catalogs/cinemas?page=0&size=100', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
+    const res = await adminFetch('/api/v1/catalogs/cinemas?page=0&size=200', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
     const list = Array.isArray(res) ? res : (res?.data || []);
     const results = await Promise.all(list.map(async c => {
       try {
@@ -754,7 +756,7 @@ export const AdminApi = {
   },
 
   getRegions: async () => {
-    const res = await adminFetch('/api/v1/catalogs/regions', {}, []);
+    const res = await adminFetch('/api/v1/catalogs/regions?page=0&size=100', {}, []);
     return Array.isArray(res) ? res : (res?.data || []);
   },
 

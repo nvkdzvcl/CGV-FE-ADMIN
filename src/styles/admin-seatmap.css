@@ -1,6 +1,7 @@
 /* Sơ đồ ghế phòng chiếu: panel thao tác bên trái + sơ đồ lớn bên phải */
 
-.seatmap-window {
+/* Ghép với .modal-admin-window để thắng max-width: 620px chung (admin-modals.css nạp sau file này) */
+.modal-admin-window.seatmap-window {
   width: min(1440px, 96vw);
   max-width: none;
   height: min(900px, 92vh);

@@ -25,11 +25,8 @@ export default function AdminSidebar({ currentUser, onLogout }) {
     <aside className="admin-sidebar">
       {/* Brand */}
       <div className="sidebar-brand">
-        <div className="brand-logo-icon">
-          <Film size={20} />
-        </div>
         <div>
-          <div className="brand-title">CGV Portal</div>
+          <span className="cgv-wordmark" aria-label="CGV">CGV</span>
           <div className="brand-subtitle">Enterprise Admin</div>
         </div>
       </div>

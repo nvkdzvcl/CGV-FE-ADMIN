@@ -155,3 +155,18 @@
   width: 100%;
   min-width: 0;
 }
+
+/* Logo chữ CGV: cùng kiểu với trang khách hàng (Outfit đậm 900, nghiêng, đỏ, quầng sáng) */
+.cgv-wordmark {
+  display: inline-block;
+  font-family: 'Outfit', sans-serif;
+  font-size: 1.9rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: #e11d48;
+  text-shadow: 0 0 18px rgba(225, 29, 72, 0.35);
+  padding-right: 0.08em; /* chữ V nghiêng tràn phải */
+}
+.cgv-wordmark-lg { font-size: 3rem; }

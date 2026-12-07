@@ -205,7 +205,7 @@ export default function ShowtimeModal({
 
   return (
     <div className="modal-admin-overlay" onClick={onClose}>
-      <div className="modal-admin-window" onClick={e => e.stopPropagation()} style={{ maxWidth: 680, width: '95vw' }}>
+      <div className="modal-admin-window" onClick={e => e.stopPropagation()} style={{ maxWidth: 960, width: '96vw' }}>
         <div className="modal-admin-header">
           <h3 style={{ fontSize: '1.2rem', color: '#fff', display: 'flex', alignItems: 'center', gap: 8 }}>
             <Calendar size={18} color="var(--admin-primary)" />
@@ -376,7 +376,8 @@ export default function ShowtimeModal({
                         style={{
                           background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)',
                           color: '#e2e8f0', borderRadius: 6, padding: '4px 10px', fontSize: '0.75rem',
-                          cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4
+                          cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
+                          whiteSpace: 'nowrap', flexShrink: 0
                         }}
                       >
                         <Search size={12} /> Đổi phim khác
