@@ -4,7 +4,20 @@ import { AdminApi } from '../services/adminApi';
 import { vietnamToday } from '../services/showtimeSlots';
 import '../styles/admin-movie-form.css';
 
-const SUPPORTED_MODES = ['2D', '3D', 'IMAX', '4DX', 'GOLD_CLASS'];
+// Hình thức chiếu của phim (khớp enum ViewingMode ở BE và nhãn ở FE người dùng).
+// Định dạng 2D/3D/IMAX/4DX thuộc về phòng chiếu, không lưu ở phim.
+const SUPPORTED_MODES = [
+  { value: 'SUBTITLED', label: 'Phụ đề' },
+  { value: 'DUBBED', label: 'Lồng tiếng' },
+  { value: 'VOICEOVER', label: 'Thuyết minh' }
+];
+const MODE_VALUES = SUPPORTED_MODES.map(m => m.value);
+
+function parseModes(value) {
+  const list = Array.isArray(value) ? value : String(value || '').split(',');
+  const modes = list.map(s => String(s).trim().toUpperCase()).filter(m => MODE_VALUES.includes(m));
+  return modes.length > 0 ? modes : ['SUBTITLED'];
+}
 const LANGUAGES = ['Tiếng Việt', 'English', 'Song ngữ (Vi-Anh)', 'Phương ngữ khác'];
 const CAST_ROLES = [
   { value: 'LEAD', label: 'Diễn viên chính (Lead)' },
@@ -39,16 +52,13 @@ export default function MovieModal({ movie, onClose, onSave }) {
     releaseDate: movie?.releaseDate ? String(movie.releaseDate).substring(0, 10) : vietnamToday(),
     endDate: movie?.endDate ? String(movie.endDate).substring(0, 10) : '',
     posterUrl: movie?.posterUrl || movie?.poster || '',
+    backdropUrl: movie?.backdropUrl || '',
     trailerYoutubeUrl: movie?.trailerYoutubeUrl || '',
     synopsis: movie?.synopsis || '',
     language: movie?.language || 'Tiếng Việt',
     country: movie?.country || '',
     subtitle: movie?.subtitle || '',
-    supportedModes: Array.isArray(movie?.supportedModes)
-      ? movie.supportedModes
-      : (typeof movie?.supportedModes === 'string'
-        ? movie.supportedModes.split(',').map(s => s.trim()).filter(Boolean)
-        : ['2D']),
+    supportedModes: parseModes(movie?.supportedModes),
     isFeatured: movie?.isFeatured || false,
     genreIds: [],
     status: movie?.status || 'ACTIVE'
@@ -305,6 +315,22 @@ export default function MovieModal({ movie, onClose, onSave }) {
                 </div>
 
                 <div>
+                  <span className="movie-form-label">Ảnh nền ngang (banner trang chủ)</span>
+                  <input type="url" value={formData.backdropUrl}
+                    onChange={e => handleChange('backdropUrl', e.target.value)}
+                    placeholder="URL ảnh ngang 16:9 (https://...)" aria-label="URL ảnh nền ngang" />
+                  {formData.backdropUrl && (
+                    <img src={formData.backdropUrl} alt="Xem trước ảnh nền" loading="lazy"
+                      style={{ marginTop: 6, width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 8 }} />
+                  )}
+                  {!formData.backdropUrl && (
+                    <div style={{ marginTop: 6, fontSize: '0.74rem', color: 'var(--admin-text-muted)' }}>
+                      Để trống thì trang chủ dùng poster dọc làm ảnh nền.
+                    </div>
+                  )}
+                </div>
+
+                <div>
                   <span className="movie-form-label">Trailer YouTube</span>
                   <input type="url" value={formData.trailerYoutubeUrl}
                     onChange={e => handleChange('trailerYoutubeUrl', e.target.value)}
@@ -321,14 +347,14 @@ export default function MovieModal({ movie, onClose, onSave }) {
                 </div>
 
                 <div>
-                  <span className="movie-form-label">Phiên bản chiếu</span>
+                  <span className="movie-form-label">Hình thức chiếu</span>
                   <div className="chip-row">
-                    {SUPPORTED_MODES.map(mode => {
-                      const on = formData.supportedModes.includes(mode);
+                    {SUPPORTED_MODES.map(({ value, label }) => {
+                      const on = formData.supportedModes.includes(value);
                       return (
-                        <button key={mode} type="button" className={`chip-toggle ${on ? 'on' : ''}`} aria-pressed={on}
-                          onClick={() => toggleMode(mode)}>
-                          {on && <Check size={12} />}{mode === 'GOLD_CLASS' ? 'Gold Class' : mode}
+                        <button key={value} type="button" className={`chip-toggle ${on ? 'on' : ''}`} aria-pressed={on}
+                          onClick={() => toggleMode(value)}>
+                          {on && <Check size={12} />}{label}
                         </button>
                       );
                     })}

@@ -477,9 +477,11 @@ export const AdminApi = {
       genres: m.genres || [],
       releaseDate: m.releaseDate ? String(m.releaseDate).substring(0, 10) : '',
       endDate: m.endDate ? String(m.endDate).substring(0, 10) : '',
-      supportedModes: m.supportedModes || '2D',
+      supportedModes: m.supportedModes || 'SUBTITLED',
       showingStatus: m.showingStatus || 'NOW_SHOWING',
-      posterUrl: m.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300',
+      // Giữ nguyên giá trị thật: ảnh thay thế chỉ dùng lúc hiển thị, không được lưu ngược vào phim khi sửa
+      posterUrl: m.posterUrl || '',
+      backdropUrl: m.backdropUrl || '',
       trailerYoutubeUrl: m.trailerYoutubeUrl || '',
       synopsis: m.synopsis || '',
       director: m.director || '',
@@ -506,7 +508,7 @@ export const AdminApi = {
       language: movieData.language || 'Tiếng Việt',
       country: movieData.country?.trim() || null,
       subtitle: movieData.subtitle?.trim() || null,
-      supportedModes: Array.isArray(movieData.supportedModes) ? movieData.supportedModes.join(',') : (movieData.supportedModes || '2D'),
+      supportedModes: Array.isArray(movieData.supportedModes) ? movieData.supportedModes.join(',') : (movieData.supportedModes || 'SUBTITLED'),
       isFeatured: Boolean(movieData.isFeatured),
       status: movieData.status || 'ACTIVE'
     };
@@ -565,7 +567,7 @@ export const AdminApi = {
       language: movieData.language || 'Tiếng Việt',
       country: movieData.country?.trim() || null,
       subtitle: movieData.subtitle?.trim() || null,
-      supportedModes: Array.isArray(movieData.supportedModes) ? movieData.supportedModes.join(',') : (movieData.supportedModes || '2D'),
+      supportedModes: Array.isArray(movieData.supportedModes) ? movieData.supportedModes.join(',') : (movieData.supportedModes || 'SUBTITLED'),
       isFeatured: Boolean(movieData.isFeatured)
     };
     const updated = await adminFetch(`/api/v1/catalogs/movies/${movieId}`, {
@@ -693,7 +695,7 @@ export const AdminApi = {
 
   // ─── CINEMAS & ROOMS ───
   getCinemas: async () => {
-    const res = await adminFetch('/api/v1/catalogs/cinemas', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
+    const res = await adminFetch('/api/v1/catalogs/cinemas?page=0&size=100', {}, ADMIN_MOCK_ENABLED ? INITIAL_CINEMAS : null);
     const list = Array.isArray(res) ? res : (res?.data || []);
     const results = await Promise.all(list.map(async c => {
       try {

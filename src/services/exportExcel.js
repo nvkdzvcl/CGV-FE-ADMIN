@@ -102,14 +102,14 @@ export async function exportMoviesToExcel(movies = []) {
       error: 'Vui lòng chọn từ danh sách: P (Mọi lứa tuổi), K (Dưới 13 có phụ huynh), T13, T16, T18, C (Cấm)'
     };
 
-    // Trạng thái: NOW_SHOWING, COMING_SOON, END_SHOWING
+    // Trạng thái: NOW_SHOWING, COMING_SOON, ENDED
     ws.getCell('G' + r).dataValidation = {
       type: 'list',
       allowBlank: true,
-      formulae: ['"NOW_SHOWING,COMING_SOON,END_SHOWING"'],
+      formulae: ['"NOW_SHOWING,COMING_SOON,ENDED"'],
       showErrorMessage: true,
       errorTitle: 'Giá trị trạng thái không hợp lệ',
-      error: 'Vui lòng chọn từ dropdown: NOW_SHOWING (Đang chiếu), COMING_SOON (Sắp chiếu), END_SHOWING (Ngừng chiếu)'
+      error: 'Vui lòng chọn từ dropdown: NOW_SHOWING (Đang chiếu), COMING_SOON (Sắp chiếu), ENDED (Ngừng chiếu)'
     };
 
     // Phim nổi bật: CÓ, KHÔNG
@@ -508,7 +508,9 @@ export async function downloadMovieImportTemplate() {
     { header: 'Trailer URL', key: 'trailerYoutubeUrl', width: 35 },
     { header: 'Tóm tắt nội dung (synopsis)', key: 'synopsis', width: 45 },
     { header: 'Diễn viên (cast_names)', key: 'cast_names', width: 30 },
-    { header: 'Vai trò (cast_roles)', key: 'cast_roles', width: 20 }
+    { header: 'Vai trò (cast_roles)', key: 'cast_roles', width: 20 },
+    { header: 'Ảnh nền ngang 16:9 (backdropUrl)', key: 'backdropUrl', width: 35 },
+    { header: 'Hình thức (supportedModes)', key: 'supportedModes', width: 26 }
   ];
 
   applyHeaderStyle(ws.getRow(1));
@@ -529,7 +531,9 @@ export async function downloadMovieImportTemplate() {
     trailerYoutubeUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     synopsis: 'Hành trình sinh tồn qua những vùng đất hoang sơ kỳ bí.',
     cast_names: 'Scarlett Johansson;Jonathan Bailey',
-    cast_roles: 'ACTRESS;ACTOR'
+    cast_roles: 'ACTRESS;ACTOR',
+    backdropUrl: '',
+    supportedModes: 'Phụ đề, Lồng tiếng'
   });
   applyRowBorder(sample1);
 
@@ -548,7 +552,9 @@ export async function downloadMovieImportTemplate() {
     trailerYoutubeUrl: '',
     synopsis: 'Đội biệt kích kỳ cựu tái xuất trong nhiệm vụ sinh tử.',
     cast_names: 'Sylvester Stallone;Jason Statham',
-    cast_roles: 'ACTOR;ACTOR'
+    cast_roles: 'ACTOR;ACTOR',
+    backdropUrl: '',
+    supportedModes: 'Phụ đề'
   });
   applyRowBorder(sample2);
 
@@ -565,10 +571,10 @@ export async function downloadMovieImportTemplate() {
     ws.getCell('F' + r).dataValidation = {
       type: 'list',
       allowBlank: true,
-      formulae: ['"NOW_SHOWING,COMING_SOON,END_SHOWING"'],
+      formulae: ['"NOW_SHOWING,COMING_SOON,ENDED"'],
       showErrorMessage: true,
       errorTitle: 'Trạng thái sai định dạng',
-      error: 'Vui lòng chọn: NOW_SHOWING (Đang chiếu), COMING_SOON (Sắp chiếu), END_SHOWING (Ngừng chiếu)'
+      error: 'Vui lòng chọn: NOW_SHOWING (Đang chiếu), COMING_SOON (Sắp chiếu), ENDED (Ngừng chiếu)'
     };
     ws.getCell('J' + r).dataValidation = {
       type: 'list',
@@ -592,15 +598,15 @@ export async function downloadShowtimeImportTemplate() {
     { header: 'Giờ bắt đầu (startTime)', key: 'startTime', width: 18 },
     { header: 'Giờ kết thúc (endTime)', key: 'endTime', width: 18 },
     { header: 'Giá vé gốc (basePrice)', key: 'basePrice', width: 20 },
-    { header: 'Định dạng (viewingMode)', key: 'viewingMode', width: 18 }
+    { header: 'Hình thức (viewingMode)', key: 'viewingMode', width: 20 }
   ];
 
   applyHeaderStyle(ws.getRow(1));
 
   const sampleRows = [
-    { movieTitle: 'Avatar: Dòng Chảy Của Nước', cinemaName: 'CGV Vincom Landmark 81', roomName: 'Cinema 1 (Laser)', showDate: '2026-09-25', startTime: '18:00', endTime: '21:15', totalPrice: 110000, viewingMode: '2D' },
-    { movieTitle: 'Kung Fu Panda 4', cinemaName: 'CGV Vincom Landmark 81', roomName: 'Cinema 2 (IMAX)', showDate: '2026-09-25', startTime: '19:30', endTime: '21:15', totalPrice: 140000, viewingMode: 'IMAX' },
-    { movieTitle: 'Thế Giới Khủng Long: Tái Sinh', cinemaName: 'CGV Vincom Đồng Khởi', roomName: 'Cinema 1 (Laser)', showDate: '2026-09-25', startTime: '20:00', endTime: '22:30', totalPrice: 120000, viewingMode: '3D' }
+    { movieTitle: 'Avatar: Dòng Chảy Của Nước', cinemaName: 'CGV Vincom Landmark 81', roomName: 'Cinema 1 (Laser)', showDate: '2026-09-25', startTime: '18:00', endTime: '21:15', basePrice: 110000, viewingMode: 'Phụ đề' },
+    { movieTitle: 'Kung Fu Panda 4', cinemaName: 'CGV Vincom Landmark 81', roomName: 'Cinema 2 (IMAX)', showDate: '2026-09-25', startTime: '19:30', endTime: '', basePrice: 140000, viewingMode: 'Lồng tiếng' },
+    { movieTitle: 'Thế Giới Khủng Long: Tái Sinh', cinemaName: 'CGV Vincom Đồng Khởi', roomName: 'Cinema 1 (Laser)', showDate: '2026-09-25', startTime: '20:00', endTime: '22:30', basePrice: 120000, viewingMode: 'Phụ đề' }
   ];
 
   sampleRows.forEach(s => {
@@ -612,7 +618,7 @@ export async function downloadShowtimeImportTemplate() {
     ws.getCell('H' + r).dataValidation = {
       type: 'list',
       allowBlank: true,
-      formulae: ['"2D,3D,IMAX,4DX,SCREENX"']
+      formulae: ['"Phụ đề,Lồng tiếng,Thuyết minh"']
     };
   }
 
@@ -692,7 +698,7 @@ export async function generateLargeMovieTestFile(count = 1000) {
 
   const genresPool = ['Hành Động', 'Phiêu Lưu', 'Hài Hước', 'Kinh Dị', 'Tình Cảm', 'Hoạt Hình', 'Khoa Học Viễn Tưởng'];
   const agePool = ['P', 'K', 'T13', 'T16', 'T18'];
-  const statusPool = ['NOW_SHOWING', 'COMING_SOON', 'END_SHOWING'];
+  const statusPool = ['NOW_SHOWING', 'COMING_SOON', 'ENDED'];
 
   for (let i = 1; i <= count; i++) {
     // Tạo cố ý 3 dòng lỗi để test bộ lọc lỗi
@@ -736,7 +742,7 @@ export async function generateLargeMovieTestFile(count = 1000) {
     ws.getCell('F' + r).dataValidation = {
       type: 'list',
       allowBlank: true,
-      formulae: ['"NOW_SHOWING,COMING_SOON,END_SHOWING"']
+      formulae: ['"NOW_SHOWING,COMING_SOON,ENDED"']
     };
     ws.getCell('J' + r).dataValidation = {
       type: 'list',
