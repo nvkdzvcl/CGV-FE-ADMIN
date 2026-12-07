@@ -341,7 +341,7 @@ export const AdminApi = {
       const todayVn = vietnamToday();
       const [statsRes, moviesRes, showtimesRes] = await Promise.allSettled([
         adminFetch('/api/v1/bookings/admin/statistics', {}, null),
-        adminFetch('/api/v1/catalogs/movies?page=0&size=200', {}, []),
+        adminFetch('/api/v1/catalogs/movies?page=0&size=500', {}, []),
         adminFetch(`/api/v1/catalogs/showtimes?page=0&size=500&showDate=${todayVn}`, {}, [])
       ]);
 
@@ -465,7 +465,7 @@ export const AdminApi = {
 
   // ─── MOVIES MANAGEMENT ───
   getMovies: async () => {
-    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=200&sort=releaseDate,desc', {}, ADMIN_MOCK_ENABLED ? INITIAL_MOVIES : null);
+    const res = await adminFetch('/api/v1/catalogs/movies?page=0&size=500&sort=releaseDate,desc', {}, ADMIN_MOCK_ENABLED ? INITIAL_MOVIES : null);
     const list = Array.isArray(res) ? res : (res?.data || []);
     return list.map(m => ({
       id: m.id,
@@ -972,10 +972,16 @@ export const AdminApi = {
   getShowtimes: async (params = {}) => {
     const size = params.size || 200;
     const page = params.page || 0;
-    const res = await adminFetch(`/api/v1/catalogs/showtimes?page=${page}&size=${size}`);
+    // Lọc phía server (ngày, rạp, phim...) để không phải tải toàn bộ lịch chiếu về trình duyệt
+    const filters = new URLSearchParams();
+    ['showDate', 'showDateFrom', 'showDateTo', 'cinemaId', 'roomId', 'movieId'].forEach(key => {
+      if (params[key]) filters.set(key, params[key]);
+    });
+    const query = filters.toString() ? `&${filters}` : '';
+    const res = await adminFetch(`/api/v1/catalogs/showtimes?page=${page}&size=${size}${query}`);
     const remaining = await Promise.all(Array.from(
       { length: Math.max(0, (res.totalPages || 1) - page - 1) },
-      (_, index) => adminFetch(`/api/v1/catalogs/showtimes?page=${page + index + 1}&size=${size}`)
+      (_, index) => adminFetch(`/api/v1/catalogs/showtimes?page=${page + index + 1}&size=${size}${query}`)
     ));
     const list = [res, ...remaining].flatMap(result => Array.isArray(result) ? result : result.data);
     const vietnamTime = (value) => value?.includes('T')

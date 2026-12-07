@@ -53,6 +53,18 @@ export default function ShowtimeModal({
   const [basePrice, setBasePrice] = useState(90000);
   const [requestedMode, setViewingMode] = useState('');
   const [conflictError, setConflictError] = useState('');
+  // Suất chiếu của rạp + ngày đang chọn, lấy thẳng từ server để kiểm tra trùng giờ chính xác
+  const [dayShowtimes, setDayShowtimes] = useState(existingShowtimes);
+
+  useEffect(() => {
+    if (!cinemaId || !date) return undefined;
+    let cancelled = false;
+    AdminApi.getShowtimes({ size: 500, cinemaId, showDate: date })
+      .then(list => { if (!cancelled) setDayShowtimes(list); })
+      .catch(() => { if (!cancelled) setDayShowtimes(existingShowtimes.filter(st => st.date === date)); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cinemaId, date]);
   const [submitting, setSubmitting] = useState(false);
 
   // Close search dropdown on click outside
@@ -84,16 +96,16 @@ export default function ShowtimeModal({
     && selectedMovie.endDate < selectedMovie.releaseDate;
   const availableRooms = useMemo(() => rooms.map(room => ({
     ...room,
-    slots: room.status === 'MAINTENANCE' ? [] : availableStartTimes(date, room.id, duration, existingShowtimes)
-  })), [rooms, date, duration, existingShowtimes]);
+    slots: room.status === 'MAINTENANCE' ? [] : availableStartTimes(date, room.id, duration, dayShowtimes)
+  })), [rooms, date, duration, dayShowtimes]);
   const roomId = availableRooms.some(room => String(room.id) === String(requestedRoomId) && room.slots.length)
     ? requestedRoomId : (availableRooms.find(room => room.slots.length)?.id || '');
   const freeTimes = useMemo(() => availableRooms.find(room => String(room.id) === String(roomId))?.slots || [],
     [availableRooms, roomId]);
   const startTime = freeTimes.includes(requestedStartTime) ? requestedStartTime : (freeTimes[0] || '');
-  const busyToday = useMemo(() => existingShowtimes
+  const busyToday = useMemo(() => dayShowtimes
     .filter(st => String(st.roomId) === String(roomId) && st.date === date && st.status !== 'CANCELLED')
-    .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime))), [existingShowtimes, roomId, date]);
+    .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime))), [dayShowtimes, roomId, date]);
   const endTime = startTime ? endTimeFor(startTime, duration) : '';
   const modeOptions = movieModes(selectedMovie);
   const viewingMode = modeOptions.some(m => m.value === requestedMode) ? requestedMode : modeOptions[0].value;
@@ -156,7 +168,7 @@ export default function ShowtimeModal({
     }
 
     // Local overlap check
-    const conflict = existingShowtimes.find(st => {
+    const conflict = dayShowtimes.find(st => {
       const matchRoom = String(st.roomId) === String(roomId);
       const matchDate = st.date === date || st.showDate === date;
       return matchRoom && matchDate && st.status !== 'CANCELLED' && startTime < st.endTime && endTime > st.startTime;

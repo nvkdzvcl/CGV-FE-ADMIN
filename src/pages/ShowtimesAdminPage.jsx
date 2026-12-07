@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   CalendarDays, Plus, Clock, RefreshCw, CheckCircle, AlertCircle,
   FileSpreadsheet, Download, Search, Filter, X, ChevronLeft, ChevronRight,
@@ -32,7 +32,9 @@ export default function ShowtimesAdminPage() {
   const [selectedMovieId, setSelectedMovieId] = useState('ALL');
   const [selectedCinemaId, setSelectedCinemaId] = useState('ALL');
   const [selectedRoomId, setSelectedRoomId] = useState('ALL');
-  const [selectedDate, setSelectedDate] = useState('');
+  // Lịch chiếu rất nhiều nên luôn xem theo từng ngày (mặc định hôm nay, giờ VN)
+  const [selectedDate, setSelectedDate] = useState(vietnamToday);
+  const selectedDateRef = useRef(selectedDate);
   const [selectedFormat, setSelectedFormat] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
 
@@ -45,11 +47,11 @@ export default function ShowtimesAdminPage() {
     setTimeout(() => setNotification(null), 4000);
   };
 
-  const loadData = async () => {
+  const loadData = async (date = selectedDateRef.current) => {
     setLoading(true);
     try {
       const [stData, mData, cData] = await Promise.all([
-        AdminApi.getShowtimes({ size: 300 }),
+        AdminApi.getShowtimes({ size: 500, showDate: date }),
         AdminApi.getMovies(),
         AdminApi.getCinemas()
       ]);
@@ -82,6 +84,13 @@ export default function ShowtimesAdminPage() {
       if (typeof unsub === 'function') unsub();
     };
   }, []);
+
+  // Đổi ngày → tải lịch chiếu của ngày đó từ server
+  useEffect(() => {
+    if (selectedDateRef.current === selectedDate) return;
+    selectedDateRef.current = selectedDate;
+    loadData(selectedDate);
+  }, [selectedDate]);
 
   // Danh sách các phòng chiếu khả dụng theo Rạp đang chọn
   const availableRooms = useMemo(() => {
@@ -165,10 +174,11 @@ export default function ShowtimesAdminPage() {
     try {
       await AdminApi.createShowtime(newShowtime);
       handleResetFilters();
+      selectedDateRef.current = newShowtime.showDate;
       setSelectedDate(newShowtime.showDate);
       setSelectedMovieId(newShowtime.movieId);
       showNotice('success', 'Đã xếp lịch suất chiếu mới thành công!');
-      loadData();
+      loadData(newShowtime.showDate);
     } catch (err) {
       showNotice('error', 'Không thể tạo suất chiếu: ' + err.message);
       throw err;
@@ -184,7 +194,7 @@ export default function ShowtimesAdminPage() {
     setSelectedMovieId('ALL');
     setSelectedCinemaId('ALL');
     setSelectedRoomId('ALL');
-    setSelectedDate('');
+    setSelectedDate(vietnamToday());
     setSelectedFormat('ALL');
     setSelectedStatus('ALL');
     setCurrentPage(1);
@@ -195,7 +205,7 @@ export default function ShowtimesAdminPage() {
     selectedMovieId !== 'ALL' ||
     selectedCinemaId !== 'ALL' ||
     selectedRoomId !== 'ALL' ||
-    selectedDate ||
+    selectedDate !== vietnamToday() ||
     selectedFormat !== 'ALL' ||
     selectedStatus !== 'ALL'
   );
@@ -375,7 +385,7 @@ export default function ShowtimesAdminPage() {
               <input
                 type="date"
                 value={selectedDate}
-                onChange={e => setSelectedDate(e.target.value)}
+                onChange={e => e.target.value && setSelectedDate(e.target.value)}
                 style={{
                   flex: 1,
                   padding: '8px 10px',
@@ -396,16 +406,6 @@ export default function ShowtimesAdminPage() {
               >
                 Hôm nay
               </button>
-              {selectedDate && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedDate('')}
-                  style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 4 }}
-                  title="Xem tất cả các ngày"
-                >
-                  <X size={14} />
-                </button>
-              )}
             </div>
 
             {/* Filter by Format */}
