@@ -170,3 +170,58 @@
   padding-right: 0.08em; /* chữ V nghiêng tràn phải */
 }
 .cgv-wordmark-lg { font-size: 3rem; }
+
+/* ── Phân trang danh sách cụm rạp: hàng nút căn giữa, dòng mô tả nhỏ bên dưới ── */
+.cinema-pager {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--admin-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+.cinema-pager-btns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.cinema-pager-btn {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--admin-text-secondary, #94a3b8);
+  font-size: 0.85rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.cinema-pager-btn:hover:not(:disabled):not(.is-active) {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.cinema-pager-btn.is-active {
+  background: var(--admin-primary, #e11d48);
+  color: #fff;
+  font-weight: 700;
+  cursor: default;
+}
+.cinema-pager-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.cinema-pager-gap {
+  min-width: 24px;
+  text-align: center;
+  color: #64748b;
+  user-select: none;
+}
+.cinema-pager-info {
+  font-size: 0.75rem;
+  color: var(--admin-text-muted, #64748b);
+}
