@@ -368,6 +368,14 @@ export const AdminApi = {
                 label: `${Number(w.amount || 0)}M`
               }))
             : [],
+          // 60 ngày, số tiền tính bằng đồng (backend mới); bản cũ không có thì biểu đồ dùng weeklyRevenue
+          dailyRevenue: (realStats.dailyRevenue || []).map(d => ({
+            date: d.date,
+            day: d.day,
+            amount: Number(d.amount || 0),
+            bookings: Number(d.bookings || 0),
+            tickets: Number(d.tickets || 0)
+          })),
           topMovies: realStats.topMovies || [],
           ...todayShowtimeStats(showtimesRes, showtimesList),
           activeMovies: moviesList.length
