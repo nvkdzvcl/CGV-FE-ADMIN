@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" rx="24" fill="#0f172a"/>
-  <circle cx="50" cy="50" r="32" fill="#e11d48"/>
-  <path d="M42 34 L66 50 L42 66 Z" fill="#ffffff"/>
+  <rect width="100" height="100" rx="18" fill="#0f172a"/>
+  <text x="49" y="66" text-anchor="middle" textLength="84" lengthAdjust="spacingAndGlyphs"
+        font-family="'Arial Black', 'Segoe UI Black', Arial, sans-serif"
+        font-size="46" font-weight="900" font-style="italic" fill="#e11d48">CGV</text>
 </svg>
